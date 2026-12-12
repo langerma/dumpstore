@@ -1,0 +1,103 @@
+# nfpm.yaml — builds dumpstore .deb and .rpm packages (#142).
+#
+# Driven by `make packages` from the trees `make release` leaves in dist/
+# (dumpstore-<version>-linux-<arch>/). The Makefile supplies:
+#
+#   DUMPSTORE_VERSION  package version, "v" stripped, "-" → "~" (pre-release)
+#   DUMPSTORE_ARCH     amd64 | arm64 (nfpm maps rpm arches itself)
+#   DUMPSTORE_STAGE    absolute path of the per-arch release tree
+#
+# Env expansion needs `expand: true` on contents entries; nfpm expands the
+# metadata fields (version, arch) unconditionally. The version is passed
+# verbatim (version_schema: none) — make release only ever feeds it
+# vX.Y.Z or the CI smoke string, both deb- and rpm-valid.
+#
+# Layout is FHS (Debian policy: no /usr/local):
+#   /usr/lib/dumpstore/{dumpstore,playbooks/,static/}   binary + assets
+#   /lib/systemd/system/dumpstore.service (deb, rpm: /usr/lib/systemd/system)
+#   /etc/dumpstore          owned empty dir, 0700 — never a conffile; the
+#                           password config is created at runtime by
+#                           --set-password and must survive package removal
+# The systemd unit is generated from contrib/dumpstore.service with the
+# /usr/local paths replaced (see Makefile: packages) — do not commit a fork.
+
+name: dumpstore
+arch: ${DUMPSTORE_ARCH}
+platform: linux
+version: ${DUMPSTORE_VERSION}
+version_schema: none
+section: admin
+priority: optional
+maintainer: Markus Langer <langer.markus@gmail.com>
+description: |
+  ZFS storage management web UI
+  Single Go binary plus Ansible playbooks: pools, datasets, snapshots,
+  SMB/NFS/iSCSI sharing, replication and auto-snapshots.
+homepage: https://github.com/langerma/dumpstore
+license: BSD-2-Clause
+
+contents:
+  - src: ${DUMPSTORE_STAGE}/dumpstore
+    dst: /usr/lib/dumpstore/dumpstore
+    expand: true
+    file_info:
+      mode: 0755
+  - src: ${DUMPSTORE_STAGE}/playbooks
+    dst: /usr/lib/dumpstore/playbooks
+    expand: true
+  - src: ${DUMPSTORE_STAGE}/static
+    dst: /usr/lib/dumpstore/static
+    expand: true
+  - src: ${DUMPSTORE_STAGE}/README.md
+    dst: /usr/share/doc/dumpstore/README.md
+    expand: true
+  - src: ${DUMPSTORE_STAGE}/LICENSE
+    dst: /usr/share/doc/dumpstore/copyright
+    expand: true
+  - dst: /etc/dumpstore
+    type: dir
+    file_info:
+      mode: 0700
+  # Same unit, at the path each distribution expects.
+  - src: ${DUMPSTORE_STAGE}/dumpstore.fhs.service
+    dst: /lib/systemd/system/dumpstore.service
+    expand: true
+    packager: deb
+  - src: ${DUMPSTORE_STAGE}/dumpstore.fhs.service
+    dst: /usr/lib/systemd/system/dumpstore.service
+    expand: true
+    packager: rpm
+
+overrides:
+  deb:
+    depends:
+      - ansible
+      - python3
+    # Hard-requiring ZFS would drag contrib/universe into every install;
+    # dumpstore already refuses to start without zfs in PATH (#136).
+    recommends:
+      - zfsutils-linux
+    suggests:
+      - smartmontools
+      - samba
+      - acl
+      - nfs-kernel-server
+      - targetcli-fb
+      - wsdd-server
+      - lego
+    scripts:
+      postinstall: contrib/packaging/scripts/postinstall
+      preremove: contrib/packaging/scripts/preremove
+      postremove: contrib/packaging/scripts/postremove
+  rpm:
+    depends:
+      - ansible
+      - python3
+    # OpenZFS is not in the base RHEL/Fedora repos — a hard Require would
+    # make the package uninstallable. Weak dep only.
+    recommends:
+      - zfs
+    scripts:
+      postinstall: contrib/packaging/scripts/postinstall
+      preremove: contrib/packaging/scripts/preremove
+      postremove: contrib/packaging/scripts/postremove

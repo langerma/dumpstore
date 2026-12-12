@@ -940,6 +940,23 @@ sudo ./install.sh</pre>
       <div class="install-card">
         <div class="install-card-header">
           <div class="step-num" style="background:var(--surface2);color:var(--text-muted);">—</div>
+          <h3>from packages</h3>
+        </div>
+        <pre>apt install ./dumpstore_*_amd64.deb
+dnf install ./dumpstore-*.x86_64.rpm</pre>
+        <p class="install-note">
+          Prebuilt .deb and .rpm packages (amd64 + arm64) ship with every
+          GitHub Release — no Go, no build. They install under
+          <code>/usr/lib/dumpstore/</code>; apt/dnf pull in Ansible and
+          ZFS. Set a password with
+          <code>/usr/lib/dumpstore/dumpstore --set-password</code>, then
+          <code>systemctl enable --now dumpstore</code>.
+        </p>
+      </div>
+
+      <div class="install-card">
+        <div class="install-card-header">
+          <div class="step-num" style="background:var(--surface2);color:var(--text-muted);">—</div>
           <h3>run without installing</h3>
         </div>
         <pre>go build -o dumpstore .

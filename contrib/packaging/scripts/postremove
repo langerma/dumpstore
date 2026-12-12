@@ -1,0 +1,29 @@
+#!/bin/sh
+# postremove — runs as deb postrm and rpm %postun.
+#
+# Arguments (same conventions as preremove):
+#   deb:  $1 = remove | purge | upgrade | ...
+#   rpm:  $1 = instances installed after this operation (0 = erase)
+# Files are gone by now; reload systemd so it forgets the unit.
+# "purge" (deb) deletes /etc/dumpstore incl. the password config and TLS
+# certificates — the deb counterpart to `sudo make uninstall` + manual
+# cleanup. Removal alone never touches user data.
+set -e
+
+gone=
+case "$1" in
+    remove|purge) gone=1 ;;  # deb
+    0)            gone=1 ;;  # rpm
+esac
+
+if [ -n "$gone" ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+if [ "$1" = "purge" ]; then
+    if [ -d /run/systemd/system ]; then
+        systemctl reset-failed dumpstore.service >/dev/null 2>&1 || true
+        systemctl disable dumpstore.service >/dev/null 2>&1 || true
+    fi
+    rm -rf /etc/dumpstore
+fi

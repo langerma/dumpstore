@@ -1,0 +1,32 @@
+#!/bin/sh
+# postinstall — runs as deb postinst ("configure") and rpm %post.
+#
+# Reloading systemd is safe in containers: /run/systemd/system only
+# exists when systemd is actually running.
+#
+# The service is never enabled from here: dumpstore has no config until
+# the admin password is set (#142), and a unit that starts without a
+# password binds to loopback only.
+set -e
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    # Upgrade: the running service should pick up the new binary.
+    if systemctl is-enabled dumpstore.service >/dev/null 2>&1; then
+        systemctl restart dumpstore.service || true
+    fi
+fi
+
+if [ ! -f /etc/dumpstore/dumpstore.conf ]; then
+    cat <<'EOF'
+
+dumpstore is installed but not set up yet:
+
+  1. Set an admin password:
+       /usr/lib/dumpstore/dumpstore --set-password --config /etc/dumpstore/dumpstore.conf
+  2. Enable and start the service:
+       systemctl enable --now dumpstore
+  3. Open http://localhost:8080 and log in as admin.
+
+EOF
+fi

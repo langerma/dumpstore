@@ -67,7 +67,40 @@ After installing Samba, click **Initialize Samba** in the SMB section of the Use
 
 ---
 
-## Install script (recommended)
+## Install from packages
+
+Every GitHub Release ships `.deb` and `.rpm` packages for amd64 and arm64 alongside the tarballs, built by `make packages` (#142) from the same per-target trees as the tarballs. This is the fastest route on Linux: no Go, no build, and apt/dnf resolve the dependencies — `ansible` and `python3` as hard dependencies, ZFS only as a recommendation (`zfsutils-linux` for deb, `zfs` for rpm) so the package stays installable where OpenZFS comes from outside the distro repo; skip it with `apt install --no-install-recommends` / `dnf --setopt=install_weak_deps=False install` if you manage the ZFS packages yourself.
+
+```bash
+# Debian / Ubuntu — use dumpstore_<version>_arm64.deb on arm64
+sudo apt install ./dumpstore_0.3.0_amd64.deb
+
+# RHEL / Fedora / openSUSE
+sudo dnf install ./dumpstore-0.3.0-1.x86_64.rpm
+```
+
+The package installs under `/usr/lib/dumpstore/` (FHS — deliberately not `/usr/local`), the unit at `/lib/systemd/system/dumpstore.service` (deb) or `/usr/lib/systemd/system/dumpstore.service` (rpm), and an **empty, owned `/etc/dumpstore`** (`0700`). dumpstore.conf is never a package conffile: the config is created at runtime by `--set-password` and survives package upgrades and removals.
+
+The package does **not** enable or start the service — there is no config until the admin password is set:
+
+```bash
+sudo /usr/lib/dumpstore/dumpstore --set-password --config /etc/dumpstore/dumpstore.conf
+sudo systemctl enable --now dumpstore
+```
+
+To upgrade, install the new package file; if the service is enabled, it is restarted as part of the upgrade. To remove it:
+
+```bash
+sudo apt remove dumpstore     # config and state stay
+sudo apt purge dumpstore      # additionally deletes /etc/dumpstore (password, TLS certs)
+sudo dnf remove dumpstore     # rpm: /etc/dumpstore stays
+```
+
+`/var/lib/dumpstore`, rendered Samba/ctld configs and the `.pre-dumpstore` backups survive removal and purge in every case — release a running auto-snapshot takeover first, and see [Uninstall](#uninstall) for what is left behind and why.
+
+---
+
+## Install script (from source)
 
 Clone the repository and run `install.sh` as root. It is a thin wrapper around `make install`, which builds the binary, installs everything to `/usr/local/lib/dumpstore/`, **prompts for an admin password**, and registers the service. If Go or Ansible is missing, it installs them first: Go to `/usr/local/go`, Ansible only with apt (Debian/Ubuntu) or on FreeBSD; on other distributions install Ansible beforehand.
 
@@ -244,9 +277,9 @@ sudo ./dumpstore -addr :8080 -dir .
 
 ### Linux (systemd)
 
-The unit file is installed to `/etc/systemd/system/dumpstore.service`.
+The unit file is installed to `/etc/systemd/system/dumpstore.service` by `make install` / `install.sh`, or to `/lib/systemd/system/dumpstore.service` when installed from a `.deb` (`/usr/lib/systemd/system/` for `.rpm`). In all cases customise via a drop-in rather than editing the file:
 
-To change the listen address, edit `ExecStart` in the unit file:
+To change the listen address, override `ExecStart` in a drop-in:
 
 ```bash
 sudo systemctl edit dumpstore
@@ -304,6 +337,8 @@ sudo make uninstall
 sudo ./install.sh --uninstall
 ```
 
+Installed from a package instead? `sudo apt remove dumpstore` / `sudo dnf remove dumpstore` stop and remove the service the same way — `apt purge` also deletes `/etc/dumpstore` — and leave everything below in place as well (see [Install from packages](#install-from-packages)).
+
 This stops and removes the service and `/usr/local/lib/dumpstore`. It deliberately leaves:
 
 | What | Linux | FreeBSD |
@@ -319,7 +354,7 @@ Shares, iSCSI targets, users and ZFS properties keep working without dumpstore. 
 
 ## Versioning
 
-Releases are tagged with semver (`v0.1.0`, `v0.2.0`, …). The version is injected at build time via ldflags:
+Releases are tagged with semver (`v0.1.0`, `v0.2.0`, …). Besides the source-tree tarballs, every release attaches `.deb` and `.rpm` packages for Linux amd64 and arm64 ([Install from packages](#install-from-packages)); the package version drops the leading `v` and turns a pre-release suffix into `~` (`v1.2.3-rc1` → `1.2.3~rc1`). The version is injected at build time via ldflags:
 
 ```
 v0.1.0                 ← exact tag

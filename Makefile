@@ -6,7 +6,7 @@ INSTALL := /usr/local/lib/dumpstore
 # Go, `make install` installed it and then failed with "go: not found".
 export PATH := $(PATH):/usr/local/go/bin
 .PHONY: all build clean dev install uninstall check-prereqs install-go install-ansible \
-        test-integration screenshots release openapi \
+        test-integration screenshots release packages openapi \
         ci ci-full ci-go ci-frontend ci-openapi-lint ci-forge ci-release ci-docs \
         ci-integration ci-freebsd vm-linux-verify vm-freebsd-verify forge-rev \
         vm-linux-start vm-linux-stop vm-linux-ssh vm-linux-deploy vm-linux-destroy \
@@ -26,6 +26,9 @@ openapi:
 # Single source of truth for the release recipe — used by release.yml on
 # tags and by the CI release-smoke job on every PR (#118) so the two
 # cannot drift.
+# The per-target trees stay in $(DIST) next to their tarballs: `make
+# packages` builds the .deb/.rpm archives from them (#142) instead of
+# re-running the cross-builds.
 # Usage: make release VERSION=v1.2.3 [DIST=dir]
 RELEASE_TARGETS := linux/amd64 linux/arm64 freebsd/amd64 freebsd/arm64
 DIST ?= dist
@@ -43,13 +46,48 @@ release:
 	    -ldflags="-s -w -X main.version=$(VERSION)" -o $(BINARY) .; \
 	  mkdir -p "$(DIST)/$$NAME"; \
 	  cp $(BINARY) "$(DIST)/$$NAME/"; \
-	  cp -r playbooks static README.md install.sh "$(DIST)/$$NAME/"; \
+	  cp -r playbooks static README.md LICENSE install.sh "$(DIST)/$$NAME/"; \
 	  case "$$OS" in \
 	    linux)   cp contrib/dumpstore.service "$(DIST)/$$NAME/" ;; \
 	    freebsd) cp contrib/dumpstore.rc      "$(DIST)/$$NAME/" ;; \
 	  esac; \
 	  tar -czf "$(DIST)/$$NAME.tar.gz" -C "$(DIST)" "$$NAME"; \
-	  rm -rf "$(DIST)/$$NAME" $(BINARY); \
+	  rm -f $(BINARY); \
+	done
+	@ls -l "$(DIST)/"
+
+# Build .deb and .rpm packages (amd64 + arm64) from the Linux release
+# trees (#142), via nfpm (goreleaser/nfpm) and contrib/packaging/nfpm.yaml.
+# Requires the trees `make release` leaves behind: same DIST and VERSION.
+# Version handling: the leading "v" is stripped, "-" becomes "~" (the deb
+# and rpm pre-release marker, so v1.2.3-rc1 → 1.2.3~rc1 and CI's
+# v0.0.0-smoke → 0.0.0~smoke stay valid package versions).
+# The FHS systemd unit (/usr/lib paths) is generated here from
+# contrib/dumpstore.service — the only unit source, no committed fork.
+NFPM_VERSION := 2.49.2
+NFPM := $(shell go env GOPATH 2>/dev/null)/bin/nfpm
+
+packages:
+	@test -n "$(VERSION)" || { echo "error: VERSION is required (make packages VERSION=v1.2.3)" >&2; exit 1; }
+	@case "$(DIST)" in ""|/*|*..*) echo "error: DIST must be a relative directory inside the tree" >&2; exit 1 ;; esac
+	@if [ ! -x "$(NFPM)" ]; then \
+	  echo "==> Installing nfpm v$(NFPM_VERSION) (pinned; lives in \$$(go env GOPATH)/bin)"; \
+	  go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v$(NFPM_VERSION); \
+	fi
+	@set -e; \
+	pkgver=$$(printf '%s' '$(VERSION)' | sed -e 's/^v//' -e 's/-/~/g'); \
+	for arch in amd64 arm64; do \
+	  tree="$(DIST)/dumpstore-$(VERSION)-linux-$$arch"; \
+	  if [ ! -d "$$tree" ]; then \
+	    echo "error: $$tree not found — run 'make release VERSION=$(VERSION) DIST=$(DIST)' first" >&2; exit 1; \
+	  fi; \
+	  sed -e 's|/usr/local/lib/dumpstore|/usr/lib/dumpstore|g' \
+	      -e '/^# Adjust to your install path$$/d' \
+	      contrib/dumpstore.service > "$$tree/dumpstore.fhs.service"; \
+	  for fmt in deb rpm; do \
+	    DUMPSTORE_STAGE="$(CURDIR)/$$tree" DUMPSTORE_ARCH=$$arch DUMPSTORE_VERSION=$$pkgver \
+	      "$(NFPM)" package -f contrib/packaging/nfpm.yaml -p $$fmt -t "$(DIST)"; \
+	  done; \
 	done
 	@ls -l "$(DIST)/"
 
@@ -124,15 +162,19 @@ ci-forge:
 forge-rev:
 	@echo $(FORGE_REV)
 
-# The exact release recipe for all targets (#118). The version ldflag is
-# checked by running the archive for this host when there is one (CI:
-# linux/amd64); elsewhere (macOS) by finding the string in a linux binary.
+# The exact release recipe for all targets (#118) plus the .deb/.rpm
+# packages (#142). The version ldflag is checked by running the archive
+# for this host when there is one (CI: linux/amd64); elsewhere (macOS) by
+# finding the string in a linux binary. Package inspection (dpkg-deb /
+# rpm) runs when those tools are installed — the CI runner has dpkg-deb
+# and installs rpm; a bare dev box gets a warning instead of a failure.
 # Output goes to .cache/dist, outside the tree `go build ./...` walks: in
 # dist/, the release's rm -rf raced ci-go when `make ci` ran both at once.
 SMOKE_DIST := .cache/dist
 
 ci-release:
 	$(MAKE) --no-print-directory release VERSION=v0.0.0-smoke DIST=$(SMOKE_DIST)
+	$(MAKE) --no-print-directory packages VERSION=v0.0.0-smoke DIST=$(SMOKE_DIST)
 	@set -e; d=$(SMOKE_DIST); n=dumpstore-v0.0.0-smoke-$$(go env GOOS)-$$(go env GOARCH); \
 	if [ -f $$d/$$n.tar.gz ]; then \
 	  tar -xzf $$d/$$n.tar.gz -C $$d; out=$$($$d/$$n/dumpstore --version); \
@@ -141,6 +183,49 @@ ci-release:
 	  n=dumpstore-v0.0.0-smoke-linux-amd64; tar -xzf $$d/$$n.tar.gz -C $$d; \
 	  grep -aq v0.0.0-smoke $$d/$$n/dumpstore; \
 	  echo "no archive for this host: found v0.0.0-smoke in $$n"; \
+	fi
+	@set -e; d=$(SMOKE_DIST); \
+	for arch in amd64 arm64; do \
+	  rpma=$$arch; [ $$arch = amd64 ] && rpma=x86_64 || rpma=aarch64; \
+	  test -f "$$d/dumpstore_0.0.0~smoke_$$arch.deb" || { echo "missing deb for $$arch" >&2; exit 1; }; \
+	  test -f "$$d/dumpstore-0.0.0~smoke-1.$$rpma.rpm" || { echo "missing rpm for $$arch" >&2; exit 1; }; \
+	done
+	@if command -v dpkg-deb >/dev/null 2>&1; then \
+	  set -e; d=$(SMOKE_DIST); \
+	  for deb in "$$d"/dumpstore_0.0.0~smoke_*.deb; do \
+	    echo "==> inspecting $$deb"; \
+	    dpkg-deb --info "$$deb" | grep -q 'Package: dumpstore$$'; \
+	    dpkg-deb --info "$$deb" | grep -q 'Version: 0.0.0~smoke'; \
+	    dpkg-deb --info "$$deb" | grep -q 'Depends:.*ansible'; \
+	    dpkg-deb --info "$$deb" | grep -q 'Depends:.*python3'; \
+	    dpkg-deb --info "$$deb" | grep -q 'Recommends: zfsutils-linux'; \
+	    dpkg-deb --info "$$deb" | grep -q 'Suggests:.*smartmontools'; \
+	    c=$$(dpkg-deb --contents "$$deb"); \
+	    echo "$$c" | grep -q '/usr/lib/dumpstore/dumpstore$$'; \
+	    echo "$$c" | grep -q '/usr/lib/dumpstore/playbooks/callback_plugins/ndjson.py$$'; \
+	    echo "$$c" | grep -q '/usr/lib/dumpstore/static/index.html$$'; \
+	    echo "$$c" | grep -q '/lib/systemd/system/dumpstore.service$$'; \
+	    echo "$$c" | grep -q '/usr/share/doc/dumpstore/copyright$$'; \
+	    echo "$$c" | grep -qE '/etc/dumpstore/?$$'; \
+	  done; \
+	  echo "deb inspection passed"; \
+	else \
+	  echo "[warn] dpkg-deb not found — skipping deb inspection (CI runs it)"; \
+	fi
+	@if command -v rpm >/dev/null 2>&1; then \
+	  set -e; d=$(SMOKE_DIST); \
+	  for pkg in "$$d"/dumpstore-0.0.0~smoke-1.*.rpm; do \
+	    echo "==> inspecting $$pkg"; \
+	    rpm -qp --nosignature --qf '%{NAME} %{VERSION} %{ARCH}\n' "$$pkg" | grep -qx 'dumpstore 0.0.0~smoke \(x86_64\|aarch64\)'; \
+	    rpm -qp --nosignature --requires "$$pkg" | grep -qx 'ansible'; \
+	    rpm -qp --nosignature --requires "$$pkg" | grep -qx 'python3'; \
+	    rpm -qp --nosignature --qf '[%{RECOMMENDNAME} ]\n' "$$pkg" | grep -qw zfs; \
+	    rpm -qp --nosignature -l "$$pkg" | grep -qx '/usr/lib/systemd/system/dumpstore.service'; \
+	    rpm -qp --nosignature -l "$$pkg" | grep -qx '/usr/lib/dumpstore/static/index.html'; \
+	  done; \
+	  echo "rpm inspection passed"; \
+	else \
+	  echo "[warn] rpm not found — skipping rpm inspection (CI runs it)"; \
 	fi
 
 # README.md and docs/index.html must change with code (check-docs.yml).

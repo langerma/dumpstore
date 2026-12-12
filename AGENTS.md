@@ -114,6 +114,7 @@ make screenshots          # regenerate screenshots/ against the Linux VM
 sudo make install         # build + install binary, playbooks, static/ and the service (systemd or rc.d)
 sudo make uninstall       # remove the service and /usr/local/lib/dumpstore (config and state dirs stay)
 make release VERSION=v1.2.3   # cross-built release archives
+make packages VERSION=v1.2.3  # .deb + .rpm from the release's linux trees (nfpm)
 ```
 
 Integration-test env vars (FreeBSD VM, disks, URL) are documented in `tests/integration/README.md`.
@@ -299,4 +300,4 @@ Do not change this split without a good reason — the ops side keeps single-sho
 | `contrib/dumpstore.service` | systemd unit; binary at `/usr/local/lib/dumpstore/dumpstore` |
 | `contrib/dumpstore.rc` | FreeBSD rc.d script |
 | `install.sh` | Standalone install/uninstall script (wraps build + service setup) |
-| `Makefile` | `build`, `install`, `uninstall`, `dev`, `openapi`, `release`, `test-integration`, `screenshots`, `vm-linux-*` / `vm-freebsd-*` |
+| `Makefile` | `build`, `install`, `uninstall`, `dev`, `openapi`, `release`, `packages`, `test-integration`, `screenshots`, `vm-linux-*` / `vm-freebsd-*` |

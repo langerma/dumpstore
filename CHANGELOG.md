@@ -4,7 +4,16 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+
+- **Native `.deb` and `.rpm` packages** (#142) — the Linux counterpart to the FreeBSD port (#89). Every GitHub Release now attaches `dumpstore_<version>_{amd64,arm64}.deb` and `dumpstore-<version>-1.{x86_64,aarch64}.rpm` next to the tarballs, so Linux users no longer need `install.sh`/`make install` from a source tarball.
+  - **Build:** new `make packages` target, built with [nfpm](https://nfpm.goreleaser.com/) (pinned `NFPM_VERSION` in the Makefile, installed on demand) from the per-arch Linux trees that `make release` now keeps in `dist/`. Package versions drop the leading `v` and map a pre-release suffix to `~` (`v1.2.3-rc1` → `1.2.3~rc1`).
+  - **Layout:** FHS, deliberately not `/usr/local` — binary, playbooks and static under `/usr/lib/dumpstore/`, the systemd unit at `/lib/systemd/system` (deb) / `/usr/lib/systemd/system` (rpm), and an owned empty `0700` `/etc/dumpstore`. `dumpstore.conf` is never a conffile; the config is created at runtime by `--set-password` and survives upgrades and removals. `/usr/share/doc/dumpstore/` carries `README.md` and the license as `copyright`.
+  - **Dependencies:** deb — `Depends: ansible, python3`, `Recommends: zfsutils-linux`, `Suggests: smartmontools, samba, acl, nfs-kernel-server, targetcli-fb, wsdd-server, lego`; rpm — `Requires: ansible, python3` with ZFS only as a weak `Recommends`, because OpenZFS is not in the base RHEL/Fedora repos.
+  - **Scriptlets:** one shared set (`contrib/packaging/scripts/`) handles both formats, switching on each package manager's maintainer-script arguments. postinst/post reloads systemd (restarts the service on upgrade when enabled) and prints the `--set-password` + `systemctl enable --now` quickstart — the package never auto-enables a service with no config. removal stops and disables; `apt purge` also deletes `/etc/dumpstore`.
+  - **No unit fork:** the packaged unit is generated from `contrib/dumpstore.service` during `make packages`, with `/usr/local/lib/dumpstore` rewritten to `/usr/lib/dumpstore`.
+  - **CI:** `release-smoke` now builds and inspects the packages on every PR (`dpkg-deb --info`/`--contents` for the deb, `rpm -qp` for the rpm), a new `package-install` job installs the smoke `.deb` in a clean `ubuntu:24.04` container and asserts the layout and stamped version, and `release.yml` attaches the packages to the Release. Local `make ci` runs the same build, skipping the inspection with a warning when `dpkg-deb`/`rpm` are not installed.
+  - **Docs:** README quick start, docs page install section, and the wiki Installation page (new *Install from packages* section) cover the package route.
 
 ## [v0.3.0] — 2026-11-23
 

@@ -1,0 +1,21 @@
+#!/bin/sh
+# preremove — runs as deb prerm and rpm %preun.
+#
+# Argument conventions differ between the package managers:
+#   deb:  $1 = remove | upgrade | deconfigure | failed-upgrade
+#   rpm:  $1 = number of instances installed after this operation
+#         (0 = erase, 1 = upgrade)
+# "remove" and 0 both mean: the package is going away. Stop and disable —
+# it will not be started again. Upgrades must keep the enabled state.
+set -e
+
+removing=
+case "$1" in
+    remove) removing=1 ;;  # deb
+    0)      removing=1 ;;  # rpm
+esac
+
+if [ -n "$removing" ] && [ -d /run/systemd/system ]; then
+    systemctl stop dumpstore.service >/dev/null 2>&1 || true
+    systemctl disable dumpstore.service >/dev/null 2>&1 || true
+fi
