@@ -64,7 +64,10 @@ release:
 # v0.0.0-smoke → 0.0.0~smoke stay valid package versions).
 # The FHS systemd unit (/usr/lib paths) is generated here from
 # contrib/dumpstore.service — the only unit source, no committed fork.
-NFPM_VERSION := 2.49.2
+# nfpm is pinned to the newest release that still builds on the Go
+# toolchain this repo uses (v2.47+ requires go >= 1.26.4, CI builds with
+# 1.26.0 and GOTOOLCHAIN=local). Revisit on a Go toolchain bump.
+NFPM_VERSION := 2.46.0
 NFPM := $(shell go env GOPATH 2>/dev/null)/bin/nfpm
 
 packages:
