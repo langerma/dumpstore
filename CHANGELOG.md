@@ -4,6 +4,10 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [v0.3.1] — 2026-12-12
+
 ### Added
 
 - **Native `.deb` and `.rpm` packages** (#142) — the Linux counterpart to the FreeBSD port (#89). Every GitHub Release now attaches `dumpstore_<version>_{amd64,arm64}.deb` and `dumpstore-<version>-1.{x86_64,aarch64}.rpm` next to the tarballs, so Linux users no longer need `install.sh`/`make install` from a source tarball.
