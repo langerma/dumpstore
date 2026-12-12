@@ -84,7 +84,15 @@ More — every dialog and panel — on the [Screenshots](https://github.com/lang
 
 ## Quick start
 
-On the NAS, as root:
+**On Linux, without building:** download the `.deb` (Debian/Ubuntu) or `.rpm` (RHEL/Fedora/openSUSE) for your arch from the [latest release](https://github.com/langerma/dumpstore/releases/latest) — apt/dnf resolve the Ansible and ZFS dependencies — then set a password and start it:
+
+```bash
+sudo apt install ./dumpstore_<version>_amd64.deb
+sudo /usr/lib/dumpstore/dumpstore --set-password --config /etc/dumpstore/dumpstore.conf
+sudo systemctl enable --now dumpstore
+```
+
+Or install from source. On the NAS, as root:
 
 ```bash
 git clone https://github.com/langerma/dumpstore.git
@@ -101,7 +109,7 @@ Remove it again with `sudo ./install.sh --uninstall`. That removes the service a
 - **Required:** ZFS and Ansible (Python 3). dumpstore checks for `zfs`, `zpool`, and `ansible-playbook` at startup and refuses to start without them. Building needs Go 1.26+.
 - **Optional, per feature:** `smartmontools`, `samba`, an NFS server, `targetcli-fb`, `acl` / `nfs4-acl-tools`, `wsdd-server`, `lego` (ACME). The System tab's Installed Software card shows which are present and which feature each one unlocks.
 
-Per-distro package names and commands are in [Installation](https://github.com/langerma/dumpstore/wiki/Installation).
+Per-distro package names and commands are in [Installation](https://github.com/langerma/dumpstore/wiki/Installation); the same page covers installing the [release packages](https://github.com/langerma/dumpstore/wiki/Installation#install-from-packages).
 
 ## Security
 

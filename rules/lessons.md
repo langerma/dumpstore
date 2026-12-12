@@ -101,3 +101,13 @@ A quick `grep -n '<id>' static/index.html` and `grep -n 'function <cb>' static/a
 2. Get the failing command's real stderr, from the server log or by running the command on the VM. The op-log's "non-zero return code" is not a diagnosis.
 3. Reproduce the fresh state on purpose (stop the service, remove the file) and confirm the failure comes back.
 4. Only call a failure flaky after it fails and passes under the same state, and say so with the evidence.
+
+## 10. A pinned `go install` tool must build with the repo's Go, not the dev machine's
+
+**Mistake:** #142 pinned nfpm v2.49.2 and every local check passed — including `make ci` — because the dev machine runs a newer Go than the repo. CI failed on the first `release-smoke` run: nfpm v2.49.2 declares `go >= 1.27.4` in its go.mod, the repo builds with Go 1.26.0 under `GOTOOLCHAIN=local` (setup-go + `go-version-file: go.mod`), and `go install` refuses precisely to protect against that.
+
+**Rule:** Before pinning any tool installed via `go install <module>@<tag>` into the Makefile:
+
+1. Read that tag's `go.mod` (`go mod download -json <module>@<tag>`, or fetch the raw file from the tag) and check its `go` directive is **≤ the repo's** `go.mod` version — the dev machine's toolchain proves nothing.
+2. If the newest release is ahead of our toolchain, pin the newest one that still fits (v2.46.0 in that case) and leave a comment naming the constraint, like `NFPM_VERSION` in the Makefile.
+3. Remember the direction is asymmetric: an *older* pin keeps working after we bump Go, so err old — nothing needs revisiting until we want a newer feature.

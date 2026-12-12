@@ -49,6 +49,8 @@ The full list with versions, and what is planned, is in [FEATURES.md](https://gi
 
 ## Quick start
 
+On Linux, grab the `.deb`/`.rpm` from the [latest release](https://github.com/langerma/dumpstore/releases) — see [[Installation]] — or install from source:
+
 ```bash
 git clone https://github.com/langerma/dumpstore.git
 cd dumpstore

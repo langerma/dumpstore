@@ -74,9 +74,10 @@ jobs:
           node-version-file: .node-version
       - run: make ci-frontend
 
-  # Exercises the exact release recipe (make release, all four GOOS/GOARCH
-  # targets) so a broken release pipeline is caught on the PR, not at tag
-  # time — the v0.1.14 tag build broke on drift nothing ever tested (#118).
+  # Exercises the exact release recipe (make release + make packages, all
+  # four GOOS/GOARCH targets, deb + rpm for both Linux arches) so a broken
+  # release pipeline is caught on the PR, not at tag time — the v0.1.14
+  # tag build broke on drift nothing ever tested (#118).
   release-smoke:
     runs-on: ubuntu-latest
     steps:
@@ -85,4 +86,47 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # dpkg-deb ships with the runner; rpm does not. ci-release skips the
+      # package inspections with a warning when a tool is missing (local
+      # `make ci` on a dev box), so make sure they actually run here.
+      - run: sudo apt-get install -y -qq rpm
       - run: make ci-release
+      # Hand the built .deb to package-install below (#142).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dumpstore-smoke-deb
+          path: .cache/dist/dumpstore_0.0.0~smoke_amd64.deb
+          retention-days: 1
+
+  # Last-mile install test for the .deb from release-smoke (#142): a clean
+  # ubuntu:24.04 container, no Go, no checkout — apt resolves the package's
+  # dependencies from the archive, then the FHS layout, the generated FHS
+  # systemd unit and the version-stamped binary are asserted.
+  package-install:
+    needs: release-smoke
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dumpstore-smoke-deb
+          path: pkg
+      - name: Install and verify the .deb
+        run: |
+          set -e
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          # Real install path: apt resolves Depends (ansible, python3 —
+          # universe is enabled in the image). Recommends skipped for job
+          # speed; release-smoke asserts the metadata itself.
+          apt-get install -y --no-install-recommends ./pkg/dumpstore_*_amd64.deb
+          test -f /lib/systemd/system/dumpstore.service
+          test -f /usr/lib/dumpstore/dumpstore
+          test -f /usr/lib/dumpstore/playbooks/callback_plugins/ndjson.py
+          test -f /usr/lib/dumpstore/playbooks/inventory/localhost
+          test -f /usr/lib/dumpstore/static/index.html
+          test -f /usr/share/doc/dumpstore/copyright
+          grep -q '^ExecStart=/usr/lib/dumpstore/dumpstore ' /lib/systemd/system/dumpstore.service
+          test -d /etc/dumpstore
+          test "$(stat -c %a /etc/dumpstore)" = 700
+          test "$(/usr/lib/dumpstore/dumpstore -version)" = v0.0.0-smoke

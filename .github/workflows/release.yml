@@ -22,13 +22,20 @@ jobs:
       - name: Build, vet and test
         run: make ci-go
 
-      # The build recipe lives in the Makefile (make release) and is smoke-
-      # tested on every PR by the release-smoke job in ci.yml (#118).
-      - name: Build and package
+      # The build recipes live in the Makefile (make release — tarballs,
+      # make packages — .deb/.rpm) and are smoke-tested on every PR by the
+      # release-smoke job in ci.yml (#118, #142).
+      - name: Build and package release archives
         run: make release VERSION=${GITHUB_REF_NAME}
+
+      - name: Build .deb and .rpm packages
+        run: make packages VERSION=${GITHUB_REF_NAME}
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
-          files: dist/*.tar.gz
+          files: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
           generate_release_notes: true
