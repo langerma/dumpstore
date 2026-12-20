@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,6 +93,119 @@ func TestCancel_AlreadyFinished(t *testing.T) {
 	err := m.Cancel(j.ID)
 	if err == nil || !strings.Contains(err.Error(), "already success") {
 		t.Fatalf("Cancel on finished job: err = %v, want an already-success error", err)
+	}
+}
+
+// TestShutdown_InterruptsRunning covers #226: a job still running at
+// shutdown is marked "interrupted" in memory and on disk, mirroring what
+// the next start does with a record it finds on disk.
+func TestShutdown_InterruptsRunning(t *testing.T) {
+	dir := t.TempDir()
+	m, err := NewManager(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := m.Run(context.Background(), "test", []string{"sh", "-c", "sleep 30"})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	m.Shutdown(2 * time.Second)
+
+	got, ok := m.Get(j.ID)
+	if !ok {
+		t.Fatal("job vanished")
+	}
+	if got.Status != StatusInterrupted {
+		t.Errorf("status = %s, want interrupted", got.Status)
+	}
+	if got.FinishedAt.IsZero() {
+		t.Error("FinishedAt not set")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "jobs", j.ID+".json"))
+	if err != nil {
+		t.Fatalf("record not persisted: %v", err)
+	}
+	var rec Job
+	if err := json.Unmarshal(data, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != StatusInterrupted {
+		t.Errorf("persisted status = %s, want interrupted", rec.Status)
+	}
+}
+
+// TestShutdown_KillsStubbornChild covers #226 end to end: the child
+// ignores SIGTERM, so only the post-grace SIGKILL sweep can stop it. The
+// heartbeat file proves the process is really gone — the orphan that this
+// issue is about kept writing to the dataset after dumpstore exited.
+func TestShutdown_KillsStubbornChild(t *testing.T) {
+	dir := t.TempDir()
+	m, err := NewManager(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heartbeat := filepath.Join(dir, "heartbeat")
+	cmd := fmt.Sprintf("trap '' TERM; while :; do echo beat >> %s; sleep 0.1; done", heartbeat)
+	j, err := m.Run(context.Background(), "test", []string{"sh", "-c", cmd})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	m.Shutdown(300 * time.Millisecond)
+
+	// Let the SIGKILL land, then the writer must be silent.
+	time.Sleep(400 * time.Millisecond)
+	first := countLines(t, heartbeat)
+	time.Sleep(400 * time.Millisecond)
+	second := countLines(t, heartbeat)
+	if second != first {
+		t.Errorf("child still writing after shutdown: heartbeat grew from %d to %d lines", first, second)
+	}
+	final := waitTerminal(t, m, j.ID)
+	if final.Status != StatusInterrupted {
+		t.Errorf("status = %s, want interrupted", final.Status)
+	}
+}
+
+func countLines(t *testing.T, path string) int {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read heartbeat: %v", err)
+	}
+	return strings.Count(string(data), "\n")
+}
+
+// TestShutdown_RejectsNewJobs covers the race where a scheduler firing or
+// an in-flight handler dispatches a job while the sweep is running: after
+// Shutdown begins, Run/RunPipeline must refuse instead of orphaning the
+// child behind the sweep's back.
+func TestShutdown_RejectsNewJobs(t *testing.T) {
+	m := newTestManager(t)
+	m.Shutdown(time.Second)
+	if _, err := m.Run(context.Background(), "test", []string{"sh", "-c", "true"}); err != errShuttingDown {
+		t.Errorf("Run after shutdown: err = %v, want errShuttingDown", err)
+	}
+	if _, err := m.RunPipeline(context.Background(), "test",
+		[]string{"sh", "-c", "true"}, []string{"cat"}); err != errShuttingDown {
+		t.Errorf("RunPipeline after shutdown: err = %v, want errShuttingDown", err)
+	}
+}
+
+// TestShutdown_KeepsFinishedStatus: a job that completed on its own before
+// the sweep keeps its success status — Shutdown must not reclassify it.
+func TestShutdown_KeepsFinishedStatus(t *testing.T) {
+	m := newTestManager(t)
+	j, _ := m.Run(context.Background(), "test", []string{"sh", "-c", "exit 0"})
+	waitTerminal(t, m, j.ID)
+	m.Shutdown(time.Second)
+	got, ok := m.Get(j.ID)
+	if !ok {
+		t.Fatal("job vanished")
+	}
+	if got.Status != StatusSuccess {
+		t.Errorf("status = %s, want success", got.Status)
 	}
 }
 

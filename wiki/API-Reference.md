@@ -732,7 +732,7 @@ Returns `404 operation not found or expired` for unknown IDs. Records are held i
 
 ## Jobs
 
-Long-running data-plane operations (job types `snapshot.send`, `replication.run`, `dataset.rewrite`) run as direct child processes outside Ansible, since they may run for hours. Each job has a status (`running`, `success`, `failed`, `cancelled`, `interrupted`), the captured argv, bounded stdout/stderr tails (last 64 KiB each), and timestamps. Records are persisted to disk so status survives a restart; any job left in `running` at shutdown is rewritten to `interrupted` on next boot.
+Long-running data-plane operations (job types `snapshot.send`, `replication.run`, `dataset.rewrite`) run as direct child processes outside Ansible, since they may run for hours. Each job has a status (`running`, `success`, `failed`, `cancelled`, `interrupted`), the captured argv, bounded stdout/stderr tails (last 64 KiB each), and timestamps. Records are persisted to disk so status survives a restart. At shutdown the manager marks every `running` job `interrupted`, signals its process group (SIGTERM, SIGKILL after a 5 s grace), and refuses new dispatches — no child process outlives the service. A job found `running` on disk after a crash is rewritten to `interrupted` on next boot.
 
 ### GET /api/v1/jobs
 

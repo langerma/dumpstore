@@ -247,6 +247,14 @@ func main() {
 			os.Exit(1)
 		}
 	}
+
+	// The HTTP listeners are down: terminate background work so no child
+	// process outlives us (#226). The scheduler stops first so no new job
+	// can be dispatched behind the sweep's back. Linux's systemd unit gets
+	// this for free via KillMode=control-group; FreeBSD's rc.d does not, so
+	// this is the portable guarantee.
+	sched.Stop()
+	jobMgr.Shutdown(jobs.ShutdownGracePeriod)
 }
 
 func checkDeps(baseDir string) error {
