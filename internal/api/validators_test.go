@@ -506,14 +506,19 @@ func TestDecodeJSON(t *testing.T) {
 }
 
 func TestValidCHAPSecret(t *testing.T) {
+	// Whitespace is rejected too (#218): the secret is piped into targetcli's
+	// line-based stdin script on Linux, where it would split the line.
 	for in, want := range map[string]bool{
 		"s3cr3t-pass-123":  true,
-		"with spaces & #$": true,
+		"with&#$metachars": true,
 		"{braces}":         true,
 		`has"quote`:        false,
 		`back\slash`:       false,
 		"new\nline":        false,
 		"carriage\rreturn": false,
+		"has space":        false,
+		"has\ttab":         false,
+		"vert\vtab":        false,
 	} {
 		if got := validCHAPSecret(in); got != want {
 			t.Errorf("validCHAPSecret(%q) = %v, want %v", in, got, want)

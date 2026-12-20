@@ -128,16 +128,41 @@
       changed_when: true
       when: auth_mode == "chap"
 
-    - name: Set CHAP credentials
+    # The secret is piped to targetcli's stdin, never passed as an argument
+    # (#218): process argv is world-readable, so `set auth password=…` in
+    # argv leaked it to every local user via `ps`. Ansible delivers module
+    # args (and this stdin content) over a pipe, so the only argv left is
+    # `targetcli` itself.
+    - name: Set CHAP credentials (via stdin)
       ansible.builtin.command:
         argv:
           - targetcli
-          - "/iscsi/{{ iqn }}/tpg1/"
-          - set
-          - auth
-          - "userid={{ chap_user }}"
-          - "password={{ chap_password }}"
+        stdin: |
+          cd /iscsi/{{ iqn }}/tpg1/
+          set auth userid={{ chap_user }} password={{ chap_password }}
+        stdin_add_newline: false
       changed_when: true
+      when: auth_mode == "chap"
+
+    # targetcli's stdin mode always exits 0, even when a command inside fails,
+    # so the exit code cannot vouch for the credentials. Read the saved config
+    # back and assert the userid landed — the same file dumpstore's target
+    # listing reads, so a stale or missing entry would break listing anyway.
+    - name: Read back targetcli configuration
+      ansible.builtin.slurp:
+        src: /etc/rtslib-fb-target/saveconfig.json
+      register: _saveconfig
+      when: auth_mode == "chap"
+
+    - name: Verify CHAP credentials were applied
+      ansible.builtin.assert:
+        that:
+          - _chap_tpg.chap_userid is defined
+          - _chap_tpg.chap_userid == chap_user
+        fail_msg: "targetcli exited 0 but the saved config has no matching CHAP userid"
+      vars:
+        _cfg: "{{ _saveconfig.content | b64decode | from_json }}"
+        _chap_tpg: "{{ ((_cfg.targets | selectattr('wwn', 'equalto', iqn) | list) + [{'tpgs': [{}]}])[0].tpgs[0] }}"
       when: auth_mode == "chap"
 
     - name: Add initiator ACLs

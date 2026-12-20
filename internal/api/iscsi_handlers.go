@@ -28,9 +28,12 @@ func validPort(s string) bool {
 // validIQN returns true if s is a valid iSCSI Qualified Name.
 func validIQN(s string) bool { return reIQN.MatchString(s) }
 
-// validCHAPSecret returns true if s can be written as a ctl.conf quoted
-// string, which has no escape sequences: no quote, backslash, or newline.
-func validCHAPSecret(s string) bool { return !strings.ContainsAny(s, "\"\\\n\r") }
+// validCHAPSecret returns true if s can reach both backends untouched. On
+// FreeBSD it becomes a ctl.conf quoted string, which has no escape sequences:
+// no quote, backslash, or newline. On Linux it is piped into targetcli's
+// line-based stdin script (#218), where whitespace would split the line —
+// so no whitespace either.
+func validCHAPSecret(s string) bool { return !strings.ContainsAny(s, "\"\\\n\r \t\v\f") }
 
 // requireCtldInit returns a 409 error if /etc/ctl.conf is not yet owned by
 // dumpstore.
@@ -255,11 +258,13 @@ func (h *Handler) createISCSITarget(ctx context.Context, in struct {
 		if req.CHAPUser == "" || req.CHAPPassword == "" {
 			return ISCSITargetResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("chap_user and chap_password required when auth_mode is 'chap'"))
 		}
-		if !safePropertyValue(req.CHAPUser) {
+		// The username joins the secret in the same line-based stdin script
+		// (#218): no whitespace, on top of the usual property-value charset.
+		if !safePropertyValue(req.CHAPUser) || strings.ContainsAny(req.CHAPUser, " \t\v\f") {
 			return ISCSITargetResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid characters in CHAP username"))
 		}
 		if !validCHAPSecret(req.CHAPPassword) {
-			return ISCSITargetResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("CHAP password must not contain quotes, backslashes, or newlines"))
+			return ISCSITargetResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("CHAP password must not contain quotes, backslashes, newlines, or whitespace"))
 		}
 	}
 	for _, ini := range req.Initiators {
