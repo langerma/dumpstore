@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -36,6 +37,12 @@ const (
 	// the pipe read ends (only relevant when a lingering grandchild keeps a
 	// write end open).
 	collectGracePeriod = 2 * time.Second
+
+	// ShutdownGracePeriod is how long Shutdown waits between SIGTERM and the
+	// final SIGKILL sweep. Shorter than cancelGracePeriod: the process is
+	// exiting anyway, and a job that ignores SIGTERM for five seconds is not
+	// going to finish a transfer.
+	ShutdownGracePeriod = 5 * time.Second
 )
 
 // Notifier is invoked when a job's state changes (creation, start, finish).
@@ -49,6 +56,12 @@ type entry struct {
 	job    Job
 	cancel func() error
 	span   trace.Span // job-lifetime span, ended by finish(); nil-safe no-op when OTEL is off
+
+	// pgid is the children's process-group ID (Setpgid makes it equal to the
+	// leader's PID). Set once at creation, never mutated — the shutdown sweep
+	// reads it without the entry lock to SIGKILL stragglers (#226). 0 for
+	// records loaded from disk (no live children).
+	pgid int
 
 	// exited is closed by finish() once the job's children are reaped. The
 	// SIGKILL escalation timer waits on it (#222): a process group that is
@@ -130,7 +143,15 @@ type Manager struct {
 
 	mu      sync.RWMutex
 	entries map[string]*entry
+
+	// shuttingDown is set by Shutdown before the sweep: from then on Run and
+	// RunPipeline refuse new work, so no job can be dispatched behind the
+	// sweep's back and orphaned at exit (#226).
+	shuttingDown atomic.Bool
 }
+
+// errShuttingDown is returned by Run/RunPipeline once Shutdown has begun.
+var errShuttingDown = errors.New("service is shutting down")
 
 // NewManager constructs a manager rooted at stateDir/jobs and reloads any
 // existing job records. Jobs whose status was "running" at shutdown are
@@ -197,6 +218,9 @@ func (m *Manager) Run(callerCtx context.Context, jobType string, argv []string) 
 	if len(argv) == 0 {
 		return Job{}, errors.New("argv required")
 	}
+	if m.shuttingDown.Load() {
+		return Job{}, errShuttingDown
+	}
 	id, err := newID()
 	if err != nil {
 		return Job{}, err
@@ -225,12 +249,14 @@ func (m *Manager) Run(callerCtx context.Context, jobType string, argv []string) 
 
 	if err := cmd.Start(); err != nil {
 		cancel()
+		e.span.End()
 		_ = stdoutW.Close()
 		_ = stderrW.Close()
 		return Job{}, fmt.Errorf("start: %w", err)
 	}
 
 	pid := cmd.Process.Pid
+	e.pgid = pid // Setpgid makes the leader's PID the group ID
 	// Cancel sends SIGTERM to the whole process group, then escalates to
 	// SIGKILL after a grace window. Killing the group rather than the leader
 	// catches `bash -c "zfs send | zfs recv"` whose pipeline children would
@@ -248,6 +274,17 @@ func (m *Manager) Run(callerCtx context.Context, jobType string, argv []string) 
 	}
 
 	m.mu.Lock()
+	if m.shuttingDown.Load() {
+		m.mu.Unlock()
+		// Shutdown began between the check at the top and here: kill the
+		// child we just started instead of orphaning it (#226).
+		cancel()
+		e.span.End()
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		_ = stdoutW.Close()
+		_ = stderrW.Close()
+		return Job{}, errShuttingDown
+	}
 	m.entries[id] = e
 	m.mu.Unlock()
 	snap := e.snapshot()
@@ -284,6 +321,9 @@ func (m *Manager) Run(callerCtx context.Context, jobType string, argv []string) 
 func (m *Manager) RunPipeline(callerCtx context.Context, jobType string, left, right []string) (Job, error) {
 	if len(left) == 0 || len(right) == 0 {
 		return Job{}, errors.New("both left and right argv required")
+	}
+	if m.shuttingDown.Load() {
+		return Job{}, errShuttingDown
 	}
 	id, err := newID()
 	if err != nil {
@@ -365,6 +405,7 @@ func (m *Manager) RunPipeline(callerCtx context.Context, jobType string, left, r
 			Status:    StatusRunning,
 			StartedAt: time.Now().UTC(),
 		},
+		pgid:   leaderPid, // both children share the left's group (Pgid below)
 		span: startJobSpan(callerCtx, jobType, id,
 			append(append([]string{}, left...), append([]string{"|"}, right...)...)),
 		exited: make(chan struct{}),
@@ -382,6 +423,15 @@ func (m *Manager) RunPipeline(callerCtx context.Context, jobType string, left, r
 	}
 
 	m.mu.Lock()
+	if m.shuttingDown.Load() {
+		m.mu.Unlock()
+		// Shutdown began after the check at the top: kill both children
+		// instead of orphaning them (#226).
+		e.span.End()
+		_ = syscall.Kill(-leaderPid, syscall.SIGKILL)
+		closeAll()
+		return Job{}, errShuttingDown
+	}
 	m.entries[id] = e
 	m.mu.Unlock()
 	snap := e.snapshot()
@@ -477,6 +527,13 @@ func (m *Manager) finish(e *entry, runErr error) {
 	e.mu.Lock()
 	e.job.FinishedAt = time.Now().UTC()
 	switch {
+	case e.job.Status == StatusInterrupted:
+		// Shutdown marked this job before signalling the children (#226):
+		// keep the status, record the exit code for the op log. Without
+		// this case the signal death would be reclassified as "failed".
+		if exitErr, ok := runErr.(*exec.ExitError); ok {
+			e.job.ExitCode = exitErr.ExitCode()
+		}
 	case e.job.Status == StatusCancelled:
 		if exitErr, ok := runErr.(*exec.ExitError); ok {
 			e.job.ExitCode = exitErr.ExitCode()
@@ -543,6 +600,98 @@ func (m *Manager) Cancel(id string) error {
 	}
 	e.mu.Unlock()
 	return nil
+}
+
+// Shutdown terminates every running job and refuses new ones. On Linux the
+// systemd unit's default KillMode=control-group already signals all children
+// when the service stops; FreeBSD's rc.d only signals the daemon itself, so
+// without this the `zfs send`/`zfs recv` children would be orphaned and keep
+// writing to the dataset after dumpstore exited (#226).
+//
+// Jobs still running are marked "interrupted" — the same status a record gets
+// when the next start finds it on disk — and their process groups receive
+// SIGTERM. After grace elapses any stragglers are SIGKILLed directly, so
+// nothing can outlive the process. Jobs that complete on their own in the
+// meantime keep their terminal status.
+func (m *Manager) Shutdown(grace time.Duration) {
+	m.shuttingDown.Store(true)
+
+	m.mu.Lock()
+	var live []*entry
+	var marked []Job
+	for _, e := range m.entries {
+		if e.job.Status == StatusRunning || e.job.Status == StatusPending {
+			live = append(live, e)
+		}
+	}
+	// Mark them interrupted while holding the map lock: a Run racing with
+	// us is either swept here or refused by the flag check under this same
+	// lock at insertion time. Persist immediately too, so the on-disk
+	// record says "interrupted" even if the process is killed before a
+	// child's finish() lands.
+	for _, e := range live {
+		e.mu.Lock()
+		if !e.job.Status.terminal() {
+			e.job.Status = StatusInterrupted
+			e.job.FinishedAt = time.Now().UTC()
+		}
+		e.mu.Unlock()
+		snap := e.snapshot()
+		marked = append(marked, snap)
+		if err := m.writeRecord(snap); err != nil {
+			slog.Warn("jobs: persist interrupted record failed", "id", snap.ID, "err", err)
+		}
+	}
+	m.mu.Unlock()
+	// Notify outside the lock: the notifier fans out to arbitrary
+	// subscribers and must not run under m.mu.
+	for _, snap := range marked {
+		m.fire(snap)
+	}
+
+	if len(live) == 0 {
+		return
+	}
+	slog.Info("jobs: terminating running jobs on shutdown", "count", len(live))
+
+	// Signal each group by its recorded pgid rather than through e.cancel:
+	// the leader may already be dead (Getpgid would fail) while lingering
+	// grandchildren remain in the group, and cancel's 10 s escalation is
+	// superseded by our own shorter deadline.
+	for _, e := range live {
+		if e.pgid > 0 {
+			_ = syscall.Kill(-e.pgid, syscall.SIGTERM)
+		}
+	}
+
+	// Wait for the groups to drain, bounded by grace.
+	deadline := time.Now().Add(grace)
+	for _, e := range live {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			break
+		}
+		timer := time.NewTimer(remaining)
+		select {
+		case <-e.exited:
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
+
+	// Grace exhausted: SIGKILL whatever is left so nothing is orphaned when
+	// the process exits. Re-check exited first so a group that just drained
+	// is never signalled at a possibly reused PGID (#222 pattern).
+	for _, e := range live {
+		select {
+		case <-e.exited:
+			continue
+		default:
+		}
+		if e.pgid > 0 {
+			_ = syscall.Kill(-e.pgid, syscall.SIGKILL)
+		}
+	}
 }
 
 // Remove drops a terminal job from the manager and deletes its on-disk
