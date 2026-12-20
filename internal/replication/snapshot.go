@@ -159,16 +159,18 @@ func findLastCommon(source, target, remote string) (string, error) {
 }
 
 // pruneTarget destroys the oldest dumpstore-repl-* snapshots on target so that
-// at most retain remain. Returns the list of destroyed snapshot names (full
-// `<target>@<label>`) and the first error encountered.
-func pruneTarget(target, remote string, retain int) ([]string, error) {
+// at most retain remain; retain is clamped to >= 1 so the snapshot just
+// received — the incremental base for the next run — always survives (#222).
+// Recursive tasks destroy with -r, which also takes the same-named child
+// snapshots that `zfs snapshot -r` created on the destination. Returns the
+// list of destroyed snapshot names (full `<target>@<label>`) and the first
+// error encountered.
+func pruneTarget(target, remote string, retain int, recursive bool) ([]string, error) {
 	all, err := listTargetSnaps(target, remote)
 	if err != nil {
 		return nil, err
 	}
-	if retain < 0 {
-		retain = 0
-	}
+	retain = max(retain, 1)
 	if len(all) <= retain {
 		return nil, nil
 	}
@@ -176,7 +178,7 @@ func pruneTarget(target, remote string, retain int) ([]string, error) {
 	sort.Strings(excess) // already sorted by creation, but be explicit
 	destroyed := make([]string, 0, len(excess))
 	for _, snap := range excess {
-		if err := destroyRemoteOrLocal(snap, remote); err != nil {
+		if err := destroyRemoteOrLocal(snap, remote, recursive); err != nil {
 			return destroyed, fmt.Errorf("destroy %s: %w", snap, err)
 		}
 		destroyed = append(destroyed, snap)
@@ -230,11 +232,19 @@ func pruneSource(source, taskID string, recursive bool, retain int, keep string)
 	return destroyed, errors.Join(errs...)
 }
 
-func destroyRemoteOrLocal(snap, remote string) error {
-	if remote != "" {
-		return runCmd("ssh", "-o", "BatchMode=yes", remote, "zfs", "destroy", snap)
+// destroyRemoteOrLocal destroys a snapshot on the local host or, when remote
+// is set, over SSH. recursive matches `zfs snapshot -r`: it also destroys the
+// same-named snapshots of child datasets (#222).
+func destroyRemoteOrLocal(snap, remote string, recursive bool) error {
+	args := []string{"destroy"}
+	if recursive {
+		args = append(args, "-r")
 	}
-	return runCmd("zfs", "destroy", snap)
+	args = append(args, snap)
+	if remote != "" {
+		return runCmd("ssh", append([]string{"-o", "BatchMode=yes", remote, "zfs"}, args...)...)
+	}
+	return runCmd("zfs", args...)
 }
 
 // runCmd and runOut run zfs/ssh for the package. They are variables so unit

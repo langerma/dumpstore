@@ -263,7 +263,8 @@ func (h *Handler) RegisterRoutes(reg *apispec.Registry) {
 	handle(reg, route("PATCH /api/v1/replication/tasks/{id}", "replication.update", "Update a replication task",
 		fails(http.StatusBadRequest, http.StatusNotFound)), h.updateReplication)
 	handle(reg, route("DELETE /api/v1/replication/tasks/{id}", "replication.delete", "Delete a replication task", status(http.StatusNoContent), fails(http.StatusBadRequest, http.StatusNotFound)), h.deleteReplication)
-	handle(reg, route("POST /api/v1/replication/tasks/{id}/run", "replication.run", "Run a replication task now (background job)", status(http.StatusAccepted), fails(http.StatusBadRequest, http.StatusNotFound)), h.runReplication)
+	handle(reg, route("POST /api/v1/replication/tasks/{id}/run", "replication.run", "Run a replication task now (background job)", status(http.StatusAccepted), fails(http.StatusBadRequest, http.StatusNotFound, http.StatusConflict),
+		describe("409 when a run of the same task is already in flight (#222).")), h.runReplication)
 	handle(reg, route("GET /api/v1/replication/tasks/{id}/history", "replication.history", "Recent runs of a replication task", fails(http.StatusBadRequest, http.StatusNotFound)), h.getReplicationHistory)
 	handle(reg, route("GET /api/v1/jobs", "jobs.list", "List background jobs"), h.listJobs)
 	handle(reg, route("GET /api/v1/jobs/{id}", "jobs.get", "Get a background job", fails(http.StatusNotFound)), h.getJob)

@@ -744,7 +744,7 @@ Returns a single job's full record (including stdout/stderr tail).
 
 ### POST /api/v1/jobs/{id}/cancel
 
-Sends SIGTERM to the job's process group, escalating to SIGKILL after a 10 s grace. Returns `204 No Content` on success, `400` if the job is already terminal.
+Sends SIGTERM to the job's process group, escalating to SIGKILL after a 10 s grace. Returns `204 No Content` on success, `400` if the job is already terminal. The cancellation is recorded only after the signal was delivered, and skipped when the job completed in the meantime — a job that finished on its own keeps its real status (#222). The SIGKILL escalation is cancelled when the job exits, so it never fires at a reused process-group ID.
 
 ### DELETE /api/v1/jobs/{id}
 
@@ -756,13 +756,15 @@ Removes a terminal job from the manager and deletes its on-disk record. Returns 
 
 Cron-scheduled replication tasks. Each fire creates a `dumpstore-repl-<task id>-YYYY-MM-DD_HH-MM-SS` snapshot (UTC) on the source, holds it for the duration of the transfer, picks the most recent common `dumpstore-repl-*` snapshot for an incremental send, dispatches the pipeline through the jobs runner, and releases the hold. After a successful run, replication snapshots beyond `retention_count` are pruned on the destination and on the source. Source pruning only removes the task's own snapshots (label starting with `dumpstore-repl-<task id>-`), never the one just sent, so other tasks replicating the same source, or a recursive parent task, are never affected. Snapshots from before task IDs were added to the label (`dumpstore-repl-<UTC>`) are not pruned automatically; remove them from the Snapshots tab, which releases their holds (#221).
 
+Run safety (#222): at most one run per task is in flight at a time — a scheduled fire while the previous transfer is still running is skipped, and "Run now" answers `409`. `retention_count` is at least 1, so the newest snapshot (the next run's incremental base) is never pruned. Recursive tasks prune with `zfs destroy -r`, which also takes the child snapshots `zfs snapshot -r` created on the destination. A local target may not be the source dataset or one of its descendants.
+
 ### GET /api/v1/replication/tasks
 
 Returns all replication tasks (without `last_runs`). Use `/history` to retrieve run records.
 
 ### POST /api/v1/replication/tasks
 
-Create a task. `enabled` and `retention_count` default to `true` and `7` respectively.
+Create a task. `enabled` and `retention_count` default to `true` and `7` respectively; `retention_count` must be ≥ 1. For local tasks (no `remote`), `target` must not be the source dataset or a descendant of it — `400` otherwise.
 
 ```json
 {
@@ -790,7 +792,7 @@ Unregister and remove the task. Replicated snapshots on the destination, and `du
 
 ### POST /api/v1/replication/tasks/{id}/run
 
-Fire the task immediately, off-schedule. Returns `202 Accepted` with the job_id of the dispatched send/recv pipeline. The body of the running task continues asynchronously; subscribe to `jobs.update` for completion.
+Fire the task immediately, off-schedule. Returns `202 Accepted` with the job_id of the dispatched send/recv pipeline. The body of the running task continues asynchronously; subscribe to `jobs.update` for completion. Returns `409 Conflict` when a run of the same task is already in flight.
 
 ### GET /api/v1/replication/tasks/{id}/history
 
