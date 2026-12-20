@@ -56,6 +56,40 @@ func TestISCSITarget(t *testing.T) {
 	if _, ok := datasetByName(t, zvol); !ok {
 		t.Fatalf("zvol %s gone after target delete", zvol)
 	}
+
+	// CHAP on targetcli (#218): the credentials are piped to targetcli's
+	// stdin — never argv, where `ps` would expose them — and the playbook
+	// verifies them in the saved config. Whitespace would split the stdin
+	// line, so it is refused for both user and secret.
+	const chapIQN = "iqn.2026-10.local.dumpstore:itest-chap"
+	apiStatus(t, http.StatusBadRequest, "POST", "/api/v1/iscsi/targets", map[string]any{
+		"zvol": zvol, "iqn": chapIQN, "auth_mode": "chap", "chap_user": "itest", "chap_password": "has space",
+	})
+	apiStatus(t, http.StatusBadRequest, "POST", "/api/v1/iscsi/targets", map[string]any{
+		"zvol": zvol, "iqn": chapIQN, "auth_mode": "chap", "chap_user": "has space", "chap_password": "itest-secret-123",
+	})
+	assertTasks(t, apiOK(t, "POST", "/api/v1/iscsi/targets", map[string]any{
+		"zvol": zvol, "iqn": chapIQN, "auth_mode": "chap", "chap_user": "itest", "chap_password": "itest-secret-123",
+	}))
+	if !hasTarget(t, chapIQN, zvol) {
+		t.Fatalf("CHAP target %s not listed after create", chapIQN)
+	}
+	// The credentials really landed in the saved config — and the API never
+	// echoes the secret back.
+	vmExec(t, `python3 - <<'PYEOF'
+import json
+cfg = json.load(open("/etc/rtslib-fb-target/saveconfig.json"))
+tpg = [t for t in cfg["targets"] if t["wwn"] == "iqn.2026-10.local.dumpstore:itest-chap"][0]["tpgs"][0]
+assert tpg.get("chap_userid") == "itest", tpg
+assert tpg.get("attributes", {}).get("authentication") == 1, tpg
+PYEOF`)
+	if b := apiOK(t, "GET", "/api/v1/iscsi/targets", nil); strings.Contains(string(b), "itest-secret-123") {
+		t.Fatalf("CHAP secret exposed by GET /api/v1/iscsi/targets")
+	}
+	assertTasks(t, apiOK(t, "DELETE", v1("/iscsi/targets/%s", chapIQN), nil))
+	if hasTarget(t, chapIQN, zvol) {
+		t.Fatalf("CHAP target %s still listed after delete", chapIQN)
+	}
 }
 
 // legacyCtlConf is the format the pre-#186 block-patching playbook wrote:
