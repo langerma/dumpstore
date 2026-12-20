@@ -82,6 +82,19 @@ func TestCancel(t *testing.T) {
 	}
 }
 
+// TestCancel_AlreadyFinished covers #222: a job that completed on its own
+// keeps its terminal status — Cancel reports it instead of flipping the
+// record, because callers (replication) act on the difference.
+func TestCancel_AlreadyFinished(t *testing.T) {
+	m := newTestManager(t)
+	j, _ := m.Run(context.Background(), "test", []string{"sh", "-c", "exit 0"})
+	waitTerminal(t, m, j.ID)
+	err := m.Cancel(j.ID)
+	if err == nil || !strings.Contains(err.Error(), "already success") {
+		t.Fatalf("Cancel on finished job: err = %v, want an already-success error", err)
+	}
+}
+
 func TestPersistence_Reload(t *testing.T) {
 	dir := t.TempDir()
 	// finish() publishes the terminal status in memory before persisting it,

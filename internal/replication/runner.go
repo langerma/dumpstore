@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -16,6 +17,13 @@ import (
 	"dumpstore/internal/jobs"
 	"dumpstore/internal/scheduler"
 )
+
+// ErrRunInProgress is returned when a run of the task is already in flight —
+// snapshot held, transfer not settled yet. The scheduler skips the fire; the
+// manual "Run now" handler answers 409 (#222). Without the guard a transfer
+// slower than the schedule interval would get a second `zfs send | zfs recv`
+// into the same target.
+var ErrRunInProgress = errors.New("a replication run for this task is already in progress")
 
 // tracer resolves through the global provider — a no-op unless the OTEL SDK
 // is installed at startup.
@@ -45,6 +53,14 @@ type Runner struct {
 	jobs  JobsRunner
 	pub   Publisher
 	poll  time.Duration // job-completion poll interval
+
+	// inFlight tracks task IDs with a run in flight — from execute's first
+	// step until the job settles. The scheduler's own guard only covers
+	// dispatch (execute returns once the transfer is handed to the jobs
+	// manager), and "Run now" has no guard at all; this closes both gaps
+	// (#222).
+	mu       sync.Mutex
+	inFlight map[string]bool
 }
 
 // Scheduler is the cron-firing engine. Defined as an interface here so a test
@@ -57,12 +73,34 @@ type Scheduler interface {
 // NewRunner constructs a Runner. pub may be nil (no SSE updates).
 func NewRunner(store *Store, sched Scheduler, j JobsRunner, pub Publisher) *Runner {
 	return &Runner{
-		store: store,
-		sched: sched,
-		jobs:  j,
-		pub:   pub,
-		poll:  2 * time.Second,
+		store:    store,
+		sched:    sched,
+		jobs:     j,
+		pub:      pub,
+		poll:     2 * time.Second,
+		inFlight: make(map[string]bool),
 	}
+}
+
+// beginRun marks the task in flight and reports whether the caller won the
+// claim; false means a run is already in progress and must not be stacked
+// on top of (#222).
+func (r *Runner) beginRun(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.inFlight[id] {
+		return false
+	}
+	r.inFlight[id] = true
+	return true
+}
+
+// endRun releases an in-flight claim. Idempotent; safe to call from every
+// exit path of a run.
+func (r *Runner) endRun(id string) {
+	r.mu.Lock()
+	delete(r.inFlight, id)
+	r.mu.Unlock()
 }
 
 // Store returns the underlying task store. Handlers use it for read-only
@@ -154,7 +192,8 @@ func (r *Runner) ReleaseHoldsFor(snapshots []string) {
 // RunOnce fires the task immediately, off-schedule, in a new goroutine. It
 // returns the snapshot name the run will create and the kicking-off job_id
 // once the send/recv has been dispatched — or an error if a hard precondition
-// fails (task missing, snapshot creation failed, etc.).
+// fails (task missing, snapshot creation failed, a run already in flight —
+// ErrRunInProgress, etc.).
 //
 // Because the actual send may take hours, RunOnce does not wait for it. The
 // caller subscribes to the jobs topic for completion.
@@ -183,7 +222,13 @@ func (r *Runner) register(t Task) error {
 			return
 		}
 		if _, _, err := r.execute(ctx, current); err != nil {
-			slog.Error("replication: run failed", "task", id, "err", err)
+			if errors.Is(err, ErrRunInProgress) {
+				// The previous fire's transfer is still running; skip this
+				// one rather than stacking a second send into the target (#222).
+				slog.Info("replication: skipping fire, previous run still in progress", "task", id)
+			} else {
+				slog.Error("replication: run failed", "task", id, "err", err)
+			}
 		}
 	})
 	return nil
@@ -192,6 +237,8 @@ func (r *Runner) register(t Task) error {
 // execute performs a single replication run end-to-end. Returns the source
 // snapshot name and the dispatched job_id once the send/recv is in flight,
 // then spawns a goroutine to wait for completion and record the outcome.
+// At most one run per task is in flight at a time (#222): a second call
+// while the first has not settled returns ErrRunInProgress.
 func (r *Runner) execute(ctx context.Context, t Task) (_ string, _ string, err error) {
 	// Root span when fired by the scheduler (no span in ctx); child of the
 	// request span on a manual "run now". The hours-long transfer itself is
@@ -209,6 +256,18 @@ func (r *Runner) execute(ctx context.Context, t Task) (_ string, _ string, err e
 		span.End()
 	}()
 
+	// One run at a time per task (#222). The claim is released on every
+	// error path below and, once the job is dispatched, by afterJob.
+	if !r.beginRun(t.ID) {
+		return "", "", ErrRunInProgress
+	}
+	dispatched := false
+	defer func() {
+		if !dispatched {
+			r.endRun(t.ID)
+		}
+	}()
+
 	now := time.Now().UTC()
 	snap := snapName(now, t.ID)
 	srcSnap := t.Source + "@" + snap
@@ -218,8 +277,9 @@ func (r *Runner) execute(ctx context.Context, t Task) (_ string, _ string, err e
 	}
 	if err := holdSnapshot(HoldTag, srcSnap, t.Recursive); err != nil {
 		// Best effort: try to clean up the snapshot we just made so we don't
-		// leave a tombstone on the source.
-		_ = destroyRemoteOrLocal(srcSnap, "")
+		// leave a tombstone on the source. Recursive tasks snapshot with -r,
+		// so the cleanup has to destroy their children too (#222).
+		_ = destroyRemoteOrLocal(srcSnap, "", t.Recursive)
 		return "", "", fmt.Errorf("hold snapshot: %w", err)
 	}
 
@@ -263,58 +323,88 @@ func (r *Runner) execute(ctx context.Context, t Task) (_ string, _ string, err e
 	// Wait for completion in a goroutine so the caller (scheduler tick or
 	// the manual-run handler) returns immediately. The wait is bounded only
 	// by the job itself; cancel propagates via the jobs manager.
+	dispatched = true
 	go r.afterJob(ctx, t.ID, srcSnap, t, job.ID, now)
 
 	return srcSnap, job.ID, nil
 }
 
 func (r *Runner) afterJob(ctx context.Context, taskID, srcSnap string, t Task, jobID string, startedAt time.Time) {
+	// The in-flight claim is held from execute until here; release it on
+	// every exit path, including the ones below that return early (#222).
+	defer r.endRun(taskID)
 	ticker := time.NewTicker(r.poll)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			// Shutdown or a cancelled orchestration context. One last look:
+			// a job that already settled must not leak its hold. A job still
+			// transferring keeps the hold until the transfer ends — destroying
+			// mid-stream is exactly what the hold prevents — and
+			// releaseOrphanedHolds clears it at the next startup.
+			if j, ok := r.jobs.Get(jobID); ok && isTerminal(j.Status) {
+				r.settleJob(ctx, t, srcSnap, jobID, startedAt, j)
+			}
 			return
 		case <-ticker.C:
 		}
 		j, ok := r.jobs.Get(jobID)
 		if !ok {
+			// The record vanished — the job reached a terminal state and was
+			// removed (DELETE /jobs/{id}) inside the poll window. The hold
+			// must go either way; the outcome is unknowable, so the run is
+			// recorded failed and nothing is pruned (#222).
+			_ = releaseSnapshot(HoldTag, srcSnap, t.Recursive)
 			r.finishRun(ctx, t, srcSnap, jobID, startedAt, "failed", errors.New("job record disappeared"))
 			return
 		}
 		if !isTerminal(j.Status) {
 			continue
 		}
-		// Release the hold either way. Pruning only on success.
-		_ = releaseSnapshot(HoldTag, srcSnap, t.Recursive)
-		var runErr error
-		if j.Status != jobs.StatusSuccess {
-			runErr = errors.New(string(j.Status))
-			if j.Error != "" {
-				runErr = errors.New(j.Error)
-			}
-		}
-		if j.Status == jobs.StatusSuccess {
-			if destroyed, err := pruneTarget(t.Target, t.Remote, t.RetentionCount); err != nil {
-				slog.WarnContext(ctx, "replication: prune failed", "task", t.ID, "err", err)
-			} else if len(destroyed) > 0 {
-				slog.InfoContext(ctx, "replication: pruned destination snapshots",
-					"task", t.ID, "count", len(destroyed))
-			}
-			// Source side too (#221): without it every run leaves a snapshot
-			// that keeps deleted data referenced until the pool fills.
-			destroyed, err := pruneSource(t.Source, t.ID, t.Recursive, t.RetentionCount, srcSnap)
-			if err != nil {
-				slog.WarnContext(ctx, "replication: source prune incomplete", "task", t.ID, "err", err)
-			}
-			if len(destroyed) > 0 {
-				slog.InfoContext(ctx, "replication: pruned source snapshots",
-					"task", t.ID, "count", len(destroyed))
-			}
-		}
-		r.finishRun(ctx, t, srcSnap, jobID, startedAt, string(j.Status), runErr)
+		r.settleJob(ctx, t, srcSnap, jobID, startedAt, j)
 		return
 	}
+}
+
+// settleJob releases the hold and, on success, prunes destination and source
+// snapshots, then records the run outcome. Called exactly once per run, from
+// the single exit path of afterJob.
+func (r *Runner) settleJob(ctx context.Context, t Task, srcSnap, jobID string, startedAt time.Time, j jobs.Job) {
+	// Drop the in-flight claim as the transfer is over and cleanup begins —
+	// before the run record is appended, so the next run is never refused
+	// on the strength of a record the UI has already seen.
+	r.endRun(t.ID)
+	// Release the hold either way. Pruning only on success.
+	_ = releaseSnapshot(HoldTag, srcSnap, t.Recursive)
+	var runErr error
+	if j.Status != jobs.StatusSuccess {
+		runErr = errors.New(string(j.Status))
+		if j.Error != "" {
+			runErr = errors.New(j.Error)
+		}
+	}
+	if j.Status == jobs.StatusSuccess {
+		// Recursive tasks destroy with -r, which also takes the child
+		// snapshots `zfs snapshot -r` created on the target (#222).
+		if destroyed, err := pruneTarget(t.Target, t.Remote, t.RetentionCount, t.Recursive); err != nil {
+			slog.WarnContext(ctx, "replication: prune failed", "task", t.ID, "err", err)
+		} else if len(destroyed) > 0 {
+			slog.InfoContext(ctx, "replication: pruned destination snapshots",
+				"task", t.ID, "count", len(destroyed))
+		}
+		// Source side too (#221): without it every run leaves a snapshot
+		// that keeps deleted data referenced until the pool fills.
+		destroyed, err := pruneSource(t.Source, t.ID, t.Recursive, t.RetentionCount, srcSnap)
+		if err != nil {
+			slog.WarnContext(ctx, "replication: source prune incomplete", "task", t.ID, "err", err)
+		}
+		if len(destroyed) > 0 {
+			slog.InfoContext(ctx, "replication: pruned source snapshots",
+				"task", t.ID, "count", len(destroyed))
+		}
+	}
+	r.finishRun(ctx, t, srcSnap, jobID, startedAt, string(j.Status), runErr)
 }
 
 func (r *Runner) finishRun(ctx context.Context, t Task, srcSnap, jobID string, startedAt time.Time, status string, runErr error) {

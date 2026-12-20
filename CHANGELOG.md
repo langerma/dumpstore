@@ -4,7 +4,15 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed
+
+- **Replication run safety** (#222) — the replication runner and the job-cancel path it relies on are hardened against the failure modes found in the 2026-11 audit:
+  - **No overlapping runs per task.** The runner keeps an in-flight claim from a run's first step until its job settles. A scheduled fire while the previous transfer is still running is skipped (logged), and a manual "Run now" answers `409 Conflict` instead of dispatching a second `zfs send | zfs recv -F` into the same target. The claim is dropped as soon as the job settles — before the run record is appended — so back-to-back runs never collide.
+  - **`retention_count` must be ≥ 1** (was `>= 0`). A stored `0` is also treated as 1 at prune time, so the newest snapshot — the next run's incremental base — is never destroyed and later runs don't degrade into full sends. The UI input enforces the minimum too.
+  - **Recursive tasks prune child snapshots.** Destination pruning destroys with `-r`, matching the `zfs snapshot -r` that created the children; the same applies to the source-snapshot cleanup when a hold fails.
+  - **No hold leak when a job record disappears.** If a finished job is removed (`DELETE /jobs/{id}`) inside the runner's 2 s poll window, the hold is now released and the run recorded as failed, instead of leaving the snapshot held forever and the run unrecorded. A settled job at shutdown is finalized the same way.
+  - **Local targets are validated against the source subtree.** A target equal to the source or inside its subtree (`tank` → `tank/backup`) is rejected with `400` on create and update — with `recursive: true` that pair replicated the backup into itself on every run.
+  - **Job cancel no longer races completion.** `Cancel` delivers the signal before marking the job cancelled, and skips the mark when the job reached a terminal state in the meantime — a transfer that completed on its own keeps its `success` status (replication's pruning depends on it). The delayed SIGKILL escalation is cancelled when the job exits, so it can never fire at a reused PGID.
 
 ## [v0.3.1] — 2026-12-12
 

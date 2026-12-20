@@ -49,6 +49,49 @@ type entry struct {
 	job    Job
 	cancel func() error
 	span   trace.Span // job-lifetime span, ended by finish(); nil-safe no-op when OTEL is off
+
+	// exited is closed by finish() once the job's children are reaped. The
+	// SIGKILL escalation timer waits on it (#222): a process group that is
+	// already gone must not be signalled 10 s later, when its PGID may have
+	// been reused by an unrelated process. nil for records loaded from disk
+	// (they have no cancel handle and never reach finish).
+	exited     chan struct{}
+	exitedOnce sync.Once
+}
+
+// markExited wakes a pending SIGKILL escalation, if any. Safe to call more
+// than once and on entries without an exited channel.
+func (e *entry) markExited() {
+	e.exitedOnce.Do(func() {
+		if e.exited != nil {
+			close(e.exited)
+		}
+	})
+}
+
+// escalateKill sends SIGKILL to the process group after the grace period —
+// but only while the job is still alive. Once e.exited is closed the group
+// is gone and a late SIGKILL could only hit a reused PGID (#222).
+// afterSigkill, when non-nil, runs alongside the SIGKILL.
+func escalateKill(e *entry, pgid int, afterSigkill func()) {
+	timer := time.NewTimer(cancelGracePeriod)
+	select {
+	case <-e.exited:
+		timer.Stop()
+		return
+	case <-timer.C:
+	}
+	// Re-check: the job may have exited while we were deciding, so a
+	// finish() landing concurrently still wins.
+	select {
+	case <-e.exited:
+		return
+	default:
+	}
+	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	if afterSigkill != nil {
+		afterSigkill()
+	}
 }
 
 // startJobSpan opens a root span covering the whole job lifetime. Jobs outlive
@@ -176,7 +219,8 @@ func (m *Manager) Run(callerCtx context.Context, jobType string, argv []string) 
 			Status:    StatusRunning,
 			StartedAt: time.Now().UTC(),
 		},
-		span: startJobSpan(callerCtx, jobType, id, argv),
+		span:   startJobSpan(callerCtx, jobType, id, argv),
+		exited: make(chan struct{}),
 	}
 
 	if err := cmd.Start(); err != nil {
@@ -199,11 +243,7 @@ func (m *Manager) Run(callerCtx context.Context, jobType string, argv []string) 
 		if err := syscall.Kill(-pgid, syscall.SIGTERM); err != nil {
 			return err
 		}
-		go func() {
-			time.Sleep(cancelGracePeriod)
-			_ = syscall.Kill(-pgid, syscall.SIGKILL)
-			cancel()
-		}()
+		go escalateKill(e, pgid, cancel)
 		return nil
 	}
 
@@ -327,20 +367,18 @@ func (m *Manager) RunPipeline(callerCtx context.Context, jobType string, left, r
 		},
 		span: startJobSpan(callerCtx, jobType, id,
 			append(append([]string{}, left...), append([]string{"|"}, right...)...)),
-		cancel: func() error {
-			pgid, err := syscall.Getpgid(leaderPid)
-			if err != nil {
-				return err
-			}
-			if err := syscall.Kill(-pgid, syscall.SIGTERM); err != nil {
-				return err
-			}
-			go func() {
-				time.Sleep(cancelGracePeriod)
-				_ = syscall.Kill(-pgid, syscall.SIGKILL)
-			}()
-			return nil
-		},
+		exited: make(chan struct{}),
+	}
+	e.cancel = func() error {
+		pgid, err := syscall.Getpgid(leaderPid)
+		if err != nil {
+			return err
+		}
+		if err := syscall.Kill(-pgid, syscall.SIGTERM); err != nil {
+			return err
+		}
+		go escalateKill(e, pgid, nil)
+		return nil
 	}
 
 	m.mu.Lock()
@@ -416,6 +454,9 @@ func (m *Manager) collect(e *entry, r io.Reader, stdout bool) {
 }
 
 func (m *Manager) finish(e *entry, runErr error) {
+	// The job's children are reaped: stop any pending SIGKILL escalation
+	// before it can fire at a possibly reused PGID (#222).
+	e.markExited()
 	defer func() {
 		if e.span == nil {
 			return
@@ -467,6 +508,12 @@ func (m *Manager) finish(e *entry, runErr error) {
 
 // Cancel signals a running job. Returns an error if the id is unknown or the
 // job is already terminal.
+//
+// The signal is delivered before the status flips to "cancelled", and the
+// flip is skipped when the job reached a terminal state in the meantime: a
+// transfer that completed on its own must keep its success status, because
+// callers (replication) act on the difference — a wrongly-cancelled run
+// skips its pruning (#222).
 func (m *Manager) Cancel(id string) error {
 	m.mu.RLock()
 	e, ok := m.entries[id]
@@ -480,7 +527,6 @@ func (m *Manager) Cancel(id string) error {
 		e.mu.Unlock()
 		return fmt.Errorf("job %q already %s", id, current)
 	}
-	e.job.Status = StatusCancelled
 	cancel := e.cancel
 	e.mu.Unlock()
 	if cancel == nil {
@@ -489,6 +535,13 @@ func (m *Manager) Cancel(id string) error {
 	if err := cancel(); err != nil {
 		return fmt.Errorf("signal: %w", err)
 	}
+	// Signal delivered. Record the cancellation unless the job finished
+	// with a real result in the meantime.
+	e.mu.Lock()
+	if !e.job.Status.terminal() {
+		e.job.Status = StatusCancelled
+	}
+	e.mu.Unlock()
 	return nil
 }
 

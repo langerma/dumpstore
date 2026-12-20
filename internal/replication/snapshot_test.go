@@ -2,17 +2,48 @@ package replication
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
+// cmdLog records zfs/ssh invocations. Safe for concurrent use: the runner
+// mutates state from its own goroutine (afterJob), which the runner tests
+// below exercise.
+type cmdLog struct {
+	mu   sync.Mutex
+	cmds []string
+}
+
+func (l *cmdLog) record(name string, args []string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.cmds = append(l.cmds, name+" "+strings.Join(args, " "))
+}
+
+func (l *cmdLog) all() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.cmds...)
+}
+
+func (l *cmdLog) contains(s string) bool {
+	for _, c := range l.all() {
+		if c == s {
+			return true
+		}
+	}
+	return false
+}
+
 // fakeZFS replaces runOut/runCmd: list returns the given snapshot names, every
 // other command is recorded; destroy fails for names in busy.
-func fakeZFS(t *testing.T, list []string, busy ...string) *[]string {
+func fakeZFS(t *testing.T, list []string, busy ...string) *cmdLog {
 	t.Helper()
-	var cmds []string
+	log := &cmdLog{}
 	oldOut, oldCmd := runOut, runCmd
 	t.Cleanup(func() { runOut, runCmd = oldOut, oldCmd })
 	runOut = func(name string, args ...string) ([]byte, error) {
@@ -20,7 +51,7 @@ func fakeZFS(t *testing.T, list []string, busy ...string) *[]string {
 	}
 	runCmd = func(name string, args ...string) error {
 		c := name + " " + strings.Join(args, " ")
-		cmds = append(cmds, c)
+		log.record(name, args)
 		for _, b := range busy {
 			if strings.HasSuffix(c, " "+b) {
 				return errors.New("dataset is busy")
@@ -28,7 +59,30 @@ func fakeZFS(t *testing.T, list []string, busy ...string) *[]string {
 		}
 		return nil
 	}
-	return &cmds
+	return log
+}
+
+// fakeZFSPerDataset keys `zfs list` output by the dataset argument — the last
+// argument of the list commands — so source and target listings can differ.
+// Unlisted datasets report "does not exist", like an uninitialised target.
+func fakeZFSPerDataset(t *testing.T, byDataset map[string][]string) *cmdLog {
+	t.Helper()
+	log := &cmdLog{}
+	oldOut, oldCmd := runOut, runCmd
+	t.Cleanup(func() { runOut, runCmd = oldOut, oldCmd })
+	runOut = func(name string, args ...string) ([]byte, error) {
+		ds := args[len(args)-1]
+		list, ok := byDataset[ds]
+		if !ok {
+			return nil, fmt.Errorf("%s: dataset does not exist", ds)
+		}
+		return []byte(strings.Join(list, "\n") + "\n"), nil
+	}
+	runCmd = func(name string, args ...string) error {
+		log.record(name, args)
+		return nil
+	}
+	return log
 }
 
 const (
@@ -68,7 +122,7 @@ func TestPruneSourceOnlyOwnOldest(t *testing.T) {
 	if !slices.Equal(destroyed, want) {
 		t.Fatalf("destroyed %v, want %v", destroyed, want)
 	}
-	for _, c := range *cmds {
+	for _, c := range cmds.all() {
 		if strings.Contains(c, other) || strings.Contains(c, "@manual") || !strings.Contains(c, "@dumpstore-repl-"+task+"-") {
 			t.Errorf("destroyed something not its own: %q", c)
 		}
@@ -109,8 +163,9 @@ func TestPruneSourceRecursiveUsesR(t *testing.T) {
 	if _, err := pruneSource("tank/data", task, true, 1, own("2026-11-02_00-00-00")); err != nil {
 		t.Fatal(err)
 	}
-	if len(*cmds) != 1 || (*cmds)[0] != "zfs destroy -r "+own("2026-11-01_00-00-00") {
-		t.Fatalf("commands %v", *cmds)
+	all := cmds.all()
+	if len(all) != 1 || all[0] != "zfs destroy -r "+own("2026-11-01_00-00-00") {
+		t.Fatalf("commands %v", all)
 	}
 }
 
@@ -129,7 +184,107 @@ func TestPruneSourceSkipsBusyAndContinues(t *testing.T) {
 func TestPruneSourceNothingToDo(t *testing.T) {
 	cmds := fakeZFS(t, []string{legacy("20261101T000000Z"), their("2026-11-02_00-00-00"), own("2026-11-03_00-00-00")})
 	destroyed, err := pruneSource("tank/data", task, false, 1, own("2026-11-03_00-00-00"))
-	if err != nil || len(destroyed) != 0 || len(*cmds) != 0 {
-		t.Fatalf("destroyed %v, cmds %v, err %v", destroyed, *cmds, err)
+	if err != nil || len(destroyed) != 0 || len(cmds.all()) != 0 {
+		t.Fatalf("destroyed %v, cmds %v, err %v", destroyed, cmds.all(), err)
+	}
+}
+
+func TestFindLastCommonPicksNewestCommonLabel(t *testing.T) {
+	fakeZFSPerDataset(t, map[string][]string{
+		"tank/data": {
+			"tank/data@dumpstore-repl-2026-11-01_00-00-00",
+			"tank/data@dumpstore-repl-2026-11-02_00-00-00",
+			"tank/data@dumpstore-repl-2026-11-03_00-00-00", // newest — target never received it
+		},
+		"tank/backup": {
+			"tank/backup@dumpstore-repl-2026-11-01_00-00-00",
+			"tank/backup@dumpstore-repl-2026-11-02_00-00-00",
+		},
+	})
+	got, err := findLastCommon("tank/data", "tank/backup", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "tank/data@dumpstore-repl-2026-11-02_00-00-00"; got != want {
+		t.Fatalf("findLastCommon = %q, want %q", got, want)
+	}
+}
+
+func TestFindLastCommonNoOverlap(t *testing.T) {
+	fakeZFSPerDataset(t, map[string][]string{
+		"tank/data":   {"tank/data@dumpstore-repl-a"},
+		"tank/backup": {"tank/backup@dumpstore-repl-z"},
+	})
+	got, err := findLastCommon("tank/data", "tank/backup", "")
+	if err != nil || got != "" {
+		t.Fatalf("findLastCommon = %q, err %v; want empty with no error", got, err)
+	}
+}
+
+func TestFindLastCommonMissingTarget(t *testing.T) {
+	// An uninitialised target: the listing fails with "does not exist" and
+	// the first run must proceed as a full send rather than erroring.
+	fakeZFSPerDataset(t, map[string][]string{
+		"tank/data": {"tank/data@dumpstore-repl-a"},
+	})
+	got, err := findLastCommon("tank/data", "tank/backup", "")
+	if err != nil || got != "" {
+		t.Fatalf("findLastCommon = %q, err %v; want empty with no error", got, err)
+	}
+}
+
+func TestPruneTargetRemovesOldest(t *testing.T) {
+	list := []string{
+		"tank/backup@dumpstore-repl-2026-11-01_00-00-00",
+		"tank/backup@dumpstore-repl-2026-11-02_00-00-00",
+		"tank/backup@dumpstore-repl-2026-11-03_00-00-00",
+		"tank/backup@dumpstore-repl-2026-11-04_00-00-00",
+	}
+	cmds := fakeZFS(t, list)
+	destroyed, err := pruneTarget("tank/backup", "", 2, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(destroyed, list[:2]) {
+		t.Fatalf("destroyed %v, want %v", destroyed, list[:2])
+	}
+	for _, c := range cmds.all() {
+		if strings.Contains(c, " -r ") {
+			t.Errorf("non-recursive task used -r: %q", c)
+		}
+	}
+}
+
+func TestPruneTargetRetainAtLeastOne(t *testing.T) {
+	// retention_count 0 must never destroy everything (#222): the newest
+	// snapshot is the incremental base for the next run.
+	list := []string{
+		"tank/backup@dumpstore-repl-2026-11-01_00-00-00",
+		"tank/backup@dumpstore-repl-2026-11-02_00-00-00",
+	}
+	for _, retain := range []int{0, -3} {
+		fakeZFS(t, list)
+		destroyed, err := pruneTarget("tank/backup", "", retain, false)
+		if err != nil || !slices.Equal(destroyed, list[:1]) {
+			t.Errorf("retain %d: destroyed %v, err %v — the newest snapshot must survive", retain, destroyed, err)
+		}
+	}
+}
+
+func TestPruneTargetRecursiveDestroysWithR(t *testing.T) {
+	// Recursive tasks snapshot with -r; destroying the parent with -r also
+	// takes the child snapshots on the target (#222).
+	list := []string{
+		"tank/backup@dumpstore-repl-2026-11-01_00-00-00",
+		"tank/backup@dumpstore-repl-2026-11-02_00-00-00",
+	}
+	cmds := fakeZFS(t, list)
+	if _, err := pruneTarget("tank/backup", "", 1, true); err != nil {
+		t.Fatal(err)
+	}
+	want := "zfs destroy -r tank/backup@dumpstore-repl-2026-11-01_00-00-00"
+	all := cmds.all()
+	if len(all) != 1 || all[0] != want {
+		t.Fatalf("commands %v, want [%q]", all, want)
 	}
 }

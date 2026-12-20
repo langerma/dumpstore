@@ -6821,6 +6821,7 @@
     },
     "/api/v1/replication/tasks/{id}/run": {
       "post": {
+        "description": "409 when a run of the same task is already in flight (#222).",
         "operationId": "replicationRun",
         "parameters": [
           {

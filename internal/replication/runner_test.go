@@ -1,0 +1,207 @@
+package replication
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"dumpstore/internal/jobs"
+	"dumpstore/internal/scheduler"
+)
+
+// stubJobs is a JobsRunner whose Get answers from a map the test controls;
+// RunPipeline registers a running job so execute can dispatch.
+type stubJobs struct {
+	mu   sync.Mutex
+	seen map[string]jobs.Job
+	n    int
+}
+
+func newStubJobs() *stubJobs {
+	return &stubJobs{seen: make(map[string]jobs.Job)}
+}
+
+func (s *stubJobs) RunPipeline(_ context.Context, jobType string, _, _ []string) (jobs.Job, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.n++
+	j := jobs.Job{
+		ID:     fmt.Sprintf("job-%d", s.n),
+		Type:   jobType,
+		Status: jobs.StatusRunning,
+	}
+	s.seen[j.ID] = j
+	return j, nil
+}
+
+func (s *stubJobs) Run(context.Context, string, []string) (jobs.Job, error) {
+	return jobs.Job{}, errors.New("unexpected Run")
+}
+
+func (s *stubJobs) Get(id string) (jobs.Job, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, ok := s.seen[id]
+	return j, ok
+}
+
+func (s *stubJobs) set(id string, j jobs.Job) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seen[id] = j
+}
+
+func (s *stubJobs) remove(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.seen, id)
+}
+
+// noopScheduler satisfies the Scheduler interface without firing anything.
+type noopScheduler struct{}
+
+func (noopScheduler) Register(string, scheduler.Schedule, scheduler.TaskFunc) {}
+func (noopScheduler) Unregister(string)                                       {}
+
+// newTestRunner builds a Runner over a temp store with one enabled task
+// (tank/data → tank/backup) and fast polling.
+func newTestRunner(t *testing.T) (*Runner, *Store, Task, *stubJobs) {
+	t.Helper()
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, err := store.Create(Task{
+		Name:           "test",
+		Source:         "tank/data",
+		Target:         "tank/backup",
+		Schedule:       "0 3 * * *",
+		RetentionCount: 7,
+		Enabled:        true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := newStubJobs()
+	r := NewRunner(store, noopScheduler{}, j, nil)
+	r.poll = 5 * time.Millisecond
+	return r, store, tk, j
+}
+
+// waitRuns waits until the task has recorded at least n runs.
+func waitRuns(t *testing.T, store *Store, taskID string, n int) []RunRecord {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		tk, err := store.Get(taskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(tk.LastRuns) >= n {
+			return tk.LastRuns
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("task %s did not record %d run(s) in time", taskID, n)
+	return nil
+}
+
+// TestRunOnceRefusesOverlappingRun covers #222: a second run of a task whose
+// transfer is still in flight must be refused, not dispatched into the same
+// target.
+func TestRunOnceRefusesOverlappingRun(t *testing.T) {
+	r, _, tk, _ := newTestRunner(t)
+	fakeZFS(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	if _, _, err := r.RunOnce(ctx, tk.ID); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	// The stub job never settles, so the first run stays in flight.
+	if _, _, err := r.RunOnce(ctx, tk.ID); !errors.Is(err, ErrRunInProgress) {
+		t.Fatalf("second run: err = %v, want ErrRunInProgress", err)
+	}
+}
+
+// TestAfterJobReleasesHoldWhenRecordVanishes covers #222: a finished job
+// removed inside the poll window (DELETE /jobs/{id}) must not leak the hold —
+// the run is recorded failed and the hold is dropped.
+func TestAfterJobReleasesHoldWhenRecordVanishes(t *testing.T) {
+	r, store, tk, j := newTestRunner(t)
+	cmds := fakeZFS(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	snap, jobID, err := r.RunOnce(ctx, tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.remove(jobID) // finished and deleted inside the poll window
+
+	runs := waitRuns(t, store, tk.ID, 1)
+	if runs[0].Status != "failed" {
+		t.Errorf("status = %q (err %q), want failed", runs[0].Status, runs[0].Error)
+	}
+	if !cmds.contains("zfs release " + HoldTag + " " + snap) {
+		t.Errorf("hold never released; commands: %v", cmds.all())
+	}
+}
+
+// TestAfterJobSuccessSettles covers the happy path of #222: the hold is
+// released, a recursive task prunes the destination with -r (retention 1
+// keeps only the newest), the run is recorded, and the in-flight claim is
+// released so the next run dispatches.
+func TestAfterJobSuccessSettles(t *testing.T) {
+	r, store, tk, j := newTestRunner(t)
+	tk, err := store.Update(tk.ID, func(t *Task) {
+		t.Recursive = true
+		t.RetentionCount = 1
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Three target snapshots; retention 1 destroys the two oldest, with -r
+	// because the task is recursive.
+	cmds := fakeZFS(t, []string{
+		"tank/backup@dumpstore-repl-2026-11-01_00-00-00",
+		"tank/backup@dumpstore-repl-2026-11-02_00-00-00",
+		"tank/backup@dumpstore-repl-2026-11-03_00-00-00",
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	snap, jobID, err := r.RunOnce(ctx, tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.set(jobID, jobs.Job{ID: jobID, Status: jobs.StatusSuccess})
+
+	runs := waitRuns(t, store, tk.ID, 1)
+	if runs[0].Status != "success" {
+		t.Fatalf("status = %q (err %q), want success", runs[0].Status, runs[0].Error)
+	}
+	if !cmds.contains("zfs release -r " + HoldTag + " " + snap) {
+		t.Errorf("hold never released; commands: %v", cmds.all())
+	}
+	for _, want := range []string{
+		"zfs destroy -r tank/backup@dumpstore-repl-2026-11-01_00-00-00",
+		"zfs destroy -r tank/backup@dumpstore-repl-2026-11-02_00-00-00",
+	} {
+		if !cmds.contains(want) {
+			t.Errorf("missing %q; commands: %v", want, cmds.all())
+		}
+	}
+	if cmds.contains("zfs destroy -r tank/backup@dumpstore-repl-2026-11-03_00-00-00") {
+		t.Errorf("the newest target snapshot must survive; commands: %v", cmds.all())
+	}
+
+	// The claim is released once the job settles: a second run dispatches
+	// instead of being refused.
+	if _, _, err := r.RunOnce(ctx, tk.ID); err != nil {
+		t.Fatalf("run after settle: %v, want dispatch", err)
+	}
+}
