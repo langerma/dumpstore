@@ -51,7 +51,7 @@ If you run a Helios64, an old server, or any ZFS box where you care about what i
 - POSIX and NFSv4 ACLs (NFSv4 on FreeBSD), dataset owner/group
 
 **Operations**
-- Session login with argon2id and per-IP limiting of failed logins (`429` for API clients), reverse-proxy delegation (`X-Remote-User`), TLS with self-signed, existing, or ACME certificates
+- Session login with argon2id and per-IP limiting of failed logins (`429` for API clients), no auth bypass through encoded `..` paths, reverse-proxy delegation (`X-Remote-User`), TLS with self-signed, existing, or ACME certificates
 - Live UI updates over Server-Sent Events, with REST polling as soon as the stream drops (the header badge shows *live* or *polling*); every write streams its own progress to the tab that started it, and its result survives a dropped connection (operation IDs)
 - Prometheus `/metrics` and optional OpenTelemetry export (traces, logs, metrics) — one OTEL meter backs both, so OTLP carries the same metrics as `/metrics`
 - Per-request `req_id` log correlation and an audit line for every mutating operation
