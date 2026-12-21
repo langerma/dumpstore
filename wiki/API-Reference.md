@@ -623,7 +623,7 @@ Dispatch `zfs send | zfs recv` as a background job. The snapshot is the (percent
 }
 ```
 
-Add `"remote": "user@host"` to receive over SSH (`ssh -o BatchMode=yes`); the dumpstore service account must have SSH keys pre-configured for `host`. `incremental_from` and `raw` are optional. Response shape:
+Add `"remote": "user@host"` to receive over SSH (`ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3`, so a dead link fails the job within about a minute instead of hanging it); the dumpstore service account must have SSH keys pre-configured for `host`. `incremental_from` and `raw` are optional. Response shape:
 
 ```json
 {
@@ -757,6 +757,8 @@ Removes a terminal job from the manager and deletes its on-disk record. Returns 
 ## Scheduled replication
 
 Cron-scheduled replication tasks. Each fire creates a `dumpstore-repl-<task id>-YYYY-MM-DD_HH-MM-SS` snapshot (UTC) on the source, holds it for the duration of the transfer, picks the most recent common `dumpstore-repl-*` snapshot for an incremental send, dispatches the pipeline through the jobs runner, and releases the hold. After a successful run, replication snapshots beyond `retention_count` are pruned on the destination and on the source. Source pruning only removes the task's own snapshots (label starting with `dumpstore-repl-<task id>-`), never the one just sent, so other tasks replicating the same source, or a recursive parent task, are never affected. Snapshots from before task IDs were added to the label (`dumpstore-repl-<UTC>`) are not pruned automatically; remove them from the Snapshots tab, which releases their holds (#221).
+
+A run that doesn't complete its transfer (the target listing fails, the job can't be dispatched, or the transfer fails or is cancelled) releases the hold and destroys its own source snapshot (#275): a failed `zfs recv` leaves nothing on the target, so the snapshot is no incremental base, and keeping it would leave one more snapshot per failed run. Remote commands use the same SSH options as `POST /api/v1/snapshots/{snap}/send` (`ConnectTimeout`, `ServerAlive*`), and each `zfs`/`ssh` command the runner issues outside the transfer job (listing, snapshot, hold, release, destroy) is killed after 2 minutes, so a hung command fails the run instead of keeping the task "running" until a restart (#276). The same 2-minute bound applies to auto-snapshot's `zfs` commands. A `zfs` process stuck in the kernel on a hung pool can't be killed by any timeout.
 
 Run safety (#222): at most one run per task is in flight at a time — a scheduled fire while the previous transfer is still running is skipped, and "Run now" answers `409`. `retention_count` is at least 1, so the newest snapshot (the next run's incremental base) is never pruned. Recursive tasks prune with `zfs destroy -r`, which also takes the child snapshots `zfs snapshot -r` created on the destination. A local target may not be the source dataset or one of its descendants.
 

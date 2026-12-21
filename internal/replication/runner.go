@@ -285,7 +285,7 @@ func (r *Runner) execute(ctx context.Context, t Task) (_ string, _ string, err e
 
 	prev, err := findLastCommon(t.Source, t.Target, t.Remote)
 	if err != nil {
-		_ = releaseSnapshot(HoldTag, srcSnap, t.Recursive)
+		discardRunSnapshot(srcSnap, t.Recursive)
 		return "", "", fmt.Errorf("find common snapshot: %w", err)
 	}
 
@@ -309,14 +309,14 @@ func (r *Runner) execute(ctx context.Context, t Task) (_ string, _ string, err e
 	recvArgs := []string{"zfs", "recv", "-F", "-u", t.Target}
 	var recv []string
 	if t.Remote != "" {
-		recv = append([]string{"ssh", "-o", "BatchMode=yes", t.Remote}, recvArgs...)
+		recv = SSHCommand(t.Remote, recvArgs...)
 	} else {
 		recv = recvArgs
 	}
 
 	job, err := r.jobs.RunPipeline(ctx, "replication.run", send, recv)
 	if err != nil {
-		_ = releaseSnapshot(HoldTag, srcSnap, t.Recursive)
+		discardRunSnapshot(srcSnap, t.Recursive)
 		return "", "", fmt.Errorf("dispatch job: %w", err)
 	}
 
@@ -327,6 +327,18 @@ func (r *Runner) execute(ctx context.Context, t Task) (_ string, _ string, err e
 	go r.afterJob(ctx, t.ID, srcSnap, t, job.ID, now)
 
 	return srcSnap, job.ID, nil
+}
+
+// discardRunSnapshot releases the hold on a run's snapshot and destroys it,
+// best effort. Used when the run did not transfer it (#275): pruneSource only
+// runs after a success, so a task that keeps failing (unreachable target,
+// failing `zfs recv`) would otherwise leave one snapshot per run on the
+// source, each pinning deleted data. Release comes first — ZFS refuses to
+// destroy a held snapshot. Recursive tasks snapshot with -r, so the destroy
+// takes the children too (#222).
+func discardRunSnapshot(srcSnap string, recursive bool) {
+	_ = releaseSnapshot(HoldTag, srcSnap, recursive)
+	_ = destroyRemoteOrLocal(srcSnap, "", recursive)
 }
 
 func (r *Runner) afterJob(ctx context.Context, taskID, srcSnap string, t Task, jobID string, startedAt time.Time) {
@@ -375,14 +387,18 @@ func (r *Runner) settleJob(ctx context.Context, t Task, srcSnap, jobID string, s
 	// before the run record is appended, so the next run is never refused
 	// on the strength of a record the UI has already seen.
 	r.endRun(t.ID)
-	// Release the hold either way. Pruning only on success.
-	_ = releaseSnapshot(HoldTag, srcSnap, t.Recursive)
+	// Release the hold either way. Pruning only on success; a run that did
+	// not succeed left nothing on the target (`zfs recv` without -s is all or
+	// nothing), so its snapshot is no incremental base and goes too (#275).
 	var runErr error
 	if j.Status != jobs.StatusSuccess {
 		runErr = errors.New(string(j.Status))
 		if j.Error != "" {
 			runErr = errors.New(j.Error)
 		}
+		discardRunSnapshot(srcSnap, t.Recursive)
+	} else {
+		_ = releaseSnapshot(HoldTag, srcSnap, t.Recursive)
 	}
 	if j.Status == jobs.StatusSuccess {
 		// Recursive tasks destroy with -r, which also takes the child

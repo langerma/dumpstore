@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,9 +16,10 @@ import (
 // stubJobs is a JobsRunner whose Get answers from a map the test controls;
 // RunPipeline registers a running job so execute can dispatch.
 type stubJobs struct {
-	mu   sync.Mutex
-	seen map[string]jobs.Job
-	n    int
+	mu           sync.Mutex
+	seen         map[string]jobs.Job
+	n            int
+	dispatchFail error // RunPipeline returns it when set
 }
 
 func newStubJobs() *stubJobs {
@@ -27,6 +29,9 @@ func newStubJobs() *stubJobs {
 func (s *stubJobs) RunPipeline(_ context.Context, jobType string, _, _ []string) (jobs.Job, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.dispatchFail != nil {
+		return jobs.Job{}, s.dispatchFail
+	}
 	s.n++
 	j := jobs.Job{
 		ID:     fmt.Sprintf("job-%d", s.n),
@@ -203,5 +208,97 @@ func TestAfterJobSuccessSettles(t *testing.T) {
 	// instead of being refused.
 	if _, _, err := r.RunOnce(ctx, tk.ID); err != nil {
 		t.Fatalf("run after settle: %v, want dispatch", err)
+	}
+}
+
+// assertDiscarded checks that the run snapshot's hold was released and the
+// snapshot then destroyed — in that order, since a held snapshot can't be
+// destroyed (#275).
+func assertDiscarded(t *testing.T, cmds *cmdLog, snap string) {
+	t.Helper()
+	all := cmds.all()
+	rel, des := -1, -1
+	for i, c := range all {
+		switch c {
+		case "zfs release " + HoldTag + " " + snap:
+			rel = i
+		case "zfs destroy " + snap:
+			des = i
+		}
+	}
+	if rel < 0 || des < 0 || rel > des {
+		t.Fatalf("want release then destroy of %s; commands: %v", snap, all)
+	}
+}
+
+// runSnapshot returns the snapshot execute created, from the recorded
+// `zfs snapshot` command.
+func runSnapshot(t *testing.T, cmds *cmdLog) string {
+	t.Helper()
+	for _, c := range cmds.all() {
+		if rest, ok := strings.CutPrefix(c, "zfs snapshot "); ok {
+			return rest
+		}
+	}
+	t.Fatalf("no zfs snapshot recorded: %v", cmds.all())
+	return ""
+}
+
+// TestExecuteDiscardsSnapshotWhenTargetListFails covers #275: an unreachable
+// target fails findLastCommon on every fire. The run's snapshot must not be
+// kept — pruneSource only runs after a success, so each failed fire used to
+// leave one more snapshot pinning deleted data on the source.
+func TestExecuteDiscardsSnapshotWhenTargetListFails(t *testing.T) {
+	r, _, tk, _ := newTestRunner(t)
+	cmds := fakeZFS(t, nil)
+	runOut = func(name string, args ...string) ([]byte, error) {
+		if args[len(args)-1] == tk.Target {
+			return nil, errors.New("ssh: connect to host backup: Connection refused")
+		}
+		return nil, nil
+	}
+
+	if _, _, err := r.RunOnce(context.Background(), tk.ID); err == nil || !strings.Contains(err.Error(), "find common snapshot") {
+		t.Fatalf("RunOnce: err = %v, want a find-common-snapshot error", err)
+	}
+	assertDiscarded(t, cmds, runSnapshot(t, cmds))
+}
+
+// TestExecuteDiscardsSnapshotWhenDispatchFails covers the second #275 path:
+// the jobs manager refuses the pipeline (e.g. shutting down).
+func TestExecuteDiscardsSnapshotWhenDispatchFails(t *testing.T) {
+	r, _, tk, j := newTestRunner(t)
+	cmds := fakeZFS(t, nil)
+	j.dispatchFail = errors.New("jobs manager shutting down")
+
+	if _, _, err := r.RunOnce(context.Background(), tk.ID); err == nil || !strings.Contains(err.Error(), "dispatch job") {
+		t.Fatalf("RunOnce: err = %v, want a dispatch error", err)
+	}
+	assertDiscarded(t, cmds, runSnapshot(t, cmds))
+}
+
+// TestSettleDiscardsSnapshotOfFailedTransfer: the same leak after dispatch.
+// A transfer that failed (or was cancelled) left nothing on the target —
+// `zfs recv` without -s is all or nothing — so its snapshot is no use as an
+// incremental base and must go, or a task whose transfers keep failing
+// accumulates one per run.
+func TestSettleDiscardsSnapshotOfFailedTransfer(t *testing.T) {
+	for _, status := range []jobs.Status{jobs.StatusFailed, jobs.StatusCancelled} {
+		t.Run(string(status), func(t *testing.T) {
+			r, store, tk, j := newTestRunner(t)
+			cmds := fakeZFS(t, nil)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			snap, jobID, err := r.RunOnce(ctx, tk.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			j.set(jobID, jobs.Job{ID: jobID, Status: status, Error: "zfs recv: cannot receive"})
+			if runs := waitRuns(t, store, tk.ID, 1); runs[0].Status != string(status) {
+				t.Fatalf("run status = %q, want %s", runs[0].Status, status)
+			}
+			assertDiscarded(t, cmds, snap)
+		})
 	}
 }

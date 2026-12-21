@@ -91,8 +91,6 @@
 | `auth.Config` read without a lock while password/username change | Medium | [#270](https://github.com/langerma/dumpstore/issues/270) | Data race between `internal/api` writers and `internal/auth` readers; move the lock into `auth.Config` |
 | Password change keeps sessions; username change needs no password | Medium | [#271](https://github.com/langerma/dumpstore/issues/271) | Stolen cookie survives a password rotation; a session alone can rename the admin |
 | `ignore_errors` tasks reported as fatal failures | Medium | [#273](https://github.com/langerma/dumpstore/issues/273) | Runner treats any `failed` step as fatal even at rc=0; affects iSCSI target create/delete |
-| Replication leaves tombstone snapshots on two failure paths | Medium | [#275](https://github.com/langerma/dumpstore/issues/275) | `findLastCommon` and dispatch failures keep the run snapshot; an unreachable target accumulates one per fire |
-| Replication/autosnap exec helpers have no timeout | Medium | [#276](https://github.com/langerma/dumpstore/issues/276) | A hung `zfs`/`ssh` pins the task forever (`ErrRunInProgress` on every later fire) |
 | Ansible runner ignores scanner errors, orphans module children on timeout | Medium | [#277](https://github.com/langerma/dumpstore/issues/277) | One >4 MB ndjson line stalls the run until timeout; no process group, so timeout kills only the direct child |
 | Three post-write refreshes bypass `refetch()` | Medium | [#278](https://github.com/langerma/dumpstore/issues/278) | Transient GET failure blanks Time Machine shares / Samba users; `autoSnapshot` mutated without `storeSet` |
 | No CSRF protection beyond `SameSite=Strict` | Medium | [#219](https://github.com/langerma/dumpstore/issues/219) | No Origin or Content-Type check on writes |

@@ -24,7 +24,7 @@ dumpstore **manages** ZFS and sharing (SMB, NFS, iSCSI, wsdd, and the local user
 
 **Replication & jobs**
 - One-shot `zfs send | zfs recv` to a local pool or over SSH, incremental and `--raw`
-- Cron-scheduled replication (standard 5-field syntax with Vixie cron day semantics) with holds, incremental selection, and retention pruning on source and destination — one run at a time per task, and recursive tasks prune child snapshots together with the parent
+- Cron-scheduled replication (standard 5-field syntax with Vixie cron day semantics) with holds, incremental selection, and retention pruning on source and destination — one run at a time per task, recursive tasks prune child snapshots together with the parent, a failed run removes its own snapshot instead of leaving it on the source, and an unreachable target or hung command fails the run instead of blocking the task
 - Long-running work runs as cancellable background jobs whose records survive restarts (written atomically, even under concurrent updates); cancel reaches every process of a send/receive pipeline, also after `zfs send` has exited; shutdown terminates every running job (no orphaned transfers on FreeBSD either), and a job that completed on its own keeps its success status even if a cancel races it
 
 **Sharing**
