@@ -75,7 +75,7 @@ The test: *does the feature make dumpstore better at running ZFS + shares, or do
 
 ## Build & Check
 
-**Run `make ci` before every commit and push** — it runs every PR check from `.github/workflows/` (the workflows call the same Makefile targets, so the two cannot drift) and prints a pass/fail table; logs in `.cache/ci/`. Backend changes also need `make ci-full` (the Linux **and** FreeBSD VM suites; CI runs them nightly and on every PR that touches backend paths, see `dev/ci/integration-needed.sh`). Don't push to find out whether CI passes.
+**Run `make ci` before every commit and push** — it runs every PR check from `.github/workflows/` except `package-install` (the workflows call the same Makefile targets or, for `check-docs`, the same `dev/ci/check-docs.sh`, so the two cannot drift; `package-install` installs the `.deb` from `ci-release` in a clean `ubuntu:24.04` container and has no local equivalent) and prints a pass/fail table; logs in `.cache/ci/`. Backend changes also need `make ci-full` (the Linux **and** FreeBSD VM suites; CI runs them nightly and on every PR that touches backend paths, see `dev/ci/integration-needed.sh`). Don't push to find out whether CI passes.
 
 ```bash
 make ci                    # all PR checks in parallel: ci-go ci-frontend ci-openapi-lint ci-forge ci-release ci-docs

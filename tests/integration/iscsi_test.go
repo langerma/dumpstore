@@ -68,9 +68,15 @@ func TestISCSITarget(t *testing.T) {
 	apiStatus(t, http.StatusBadRequest, "POST", "/api/v1/iscsi/targets", map[string]any{
 		"zvol": zvol, "iqn": chapIQN, "auth_mode": "chap", "chap_user": "has space", "chap_password": "itest-secret-123",
 	})
-	assertTasks(t, apiOK(t, "POST", "/api/v1/iscsi/targets", map[string]any{
+	created := apiOK(t, "POST", "/api/v1/iscsi/targets", map[string]any{
 		"zvol": zvol, "iqn": chapIQN, "auth_mode": "chap", "chap_user": "itest", "chap_password": "itest-secret-123",
-	}))
+	})
+	assertTasks(t, created)
+	// The tasks in the response are the same steps the op-log, SSE and
+	// GET /operations/{id} carry: the secret must not be in any of them (#272).
+	if strings.Contains(string(created), "itest-secret-123") {
+		t.Fatalf("CHAP secret in the create response's task steps: %s", truncate(created, 2000))
+	}
 	if !hasTarget(t, chapIQN, zvol) {
 		t.Fatalf("CHAP target %s not listed after create", chapIQN)
 	}

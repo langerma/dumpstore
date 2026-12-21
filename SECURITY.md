@@ -52,7 +52,9 @@ Without TLS these credentials travel in plaintext.
 
 Configuration writes run `ansible-playbook` as root. Their values (passwords included) are written to a temporary vars file readable only by root (mode `0600`, removed when the playbook finishes) and passed as `--extra-vars @<file>`, so they don't appear in process arguments that other local users can read with `ps`. The file is tagged `!unsafe`, so Ansible never evaluates `{{ … }}` or `{% … %}` in a value (#214).
 
-Known exception: on Linux, creating an iSCSI target with CHAP runs `targetcli … set auth password=<secret>`, which puts the CHAP secret on that command's argv while it runs (#218).
+Some tools take a secret as a command, not a flag: on Linux, iSCSI CHAP is set with `targetcli`'s `set auth … password=<secret>`. That command is piped to `targetcli` on stdin, never put on its argv (#218), the same way passwords reach `chpasswd`, `pw` and `smbpasswd`.
+
+Every playbook task that handles a secret runs with `no_log: true`. Otherwise Ansible's result for the task (module arguments including stdin, output, error text) could carry the secret into the op-log, the live SSE stream, `GET /api/v1/operations/{id}` and the journal (#272). A unit test (`TestSecretTasksHaveNoLog`) fails the build when a task templates a password or secret variable without it.
 
 ## Files inside users' home directories
 

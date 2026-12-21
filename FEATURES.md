@@ -90,7 +90,6 @@
 |---------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
 | Pipeline job cancel fails once the producer child has exited | High | [#268](https://github.com/langerma/dumpstore/issues/268) | Cancel resolves the pgid via `Getpgid` on the reaped leader (ESRCH); signal the recorded pgid like `Shutdown` (#265) |
 | Auth allowlist bypassed with percent-encoded paths | High | [#269](https://github.com/langerma/dumpstore/issues/269) | `/metrics/..%2fapp.js` serves `static/` without a session; API stays unreachable. Reject non-canonical paths |
-| iSCSI CHAP stdin task lacks `no_log` | High | [#272](https://github.com/langerma/dumpstore/issues/272) | Secret can reach op-log, SSE and journald; also the saveconfig read-back. Follow-up to #218 |
 | `auth.Config` read without a lock while password/username change | Medium | [#270](https://github.com/langerma/dumpstore/issues/270) | Data race between `internal/api` writers and `internal/auth` readers; move the lock into `auth.Config` |
 | Password change keeps sessions; username change needs no password | Medium | [#271](https://github.com/langerma/dumpstore/issues/271) | Stolen cookie survives a password rotation; a session alone can rename the admin |
 | `ignore_errors` tasks reported as fatal failures | Medium | [#273](https://github.com/langerma/dumpstore/issues/273) | Runner treats any `failed` step as fatal even at rc=0; affects iSCSI target create/delete |
@@ -130,7 +129,6 @@ Every row carries a **Scope** verdict from the [manage-vs-integrate boundary](AG
 | Special / dedup vdevs              | Medium   | manage | [#180](https://github.com/langerma/dumpstore/issues/180) | Add special (metadata/small blocks) and dedup vdevs via Expand (mirrored by default, type-to-confirm); Replace/Offline/Online for their disks; `special_small_blocks` in the dataset drawer |
 | CI gaps                            | Medium   | internal | [#283](https://github.com/langerma/dumpstore/issues/283) | Pinned gofmt gate, `DUMPSTORE_REQUIRE_TOOLS` for disk-count/autosnap skips, scratch-disk provisioning check, tests for `internal/smart` |
 | Test coverage gaps                 | Medium   | internal | [#235](https://github.com/langerma/dumpstore/issues/235) | Data-destroying logic, untested write routes, pool-safety negative test, argv validators, tests that can't fail, timing-based tests |
-| Documentation drift                | Low      | internal | [#284](https://github.com/langerma/dumpstore/issues/284) | SECURITY.md CHAP paragraph (pre-#218), AGENTS.md `make ci` claim, CONTRIBUTING.md `run-integration` label |
 | Write-path and ownership refactor  | Low      | internal | [#228](https://github.com/langerma/dumpstore/issues/228) | Dataset destroy/rename via Ansible, private exec helpers, takeover drift from AGENTS.md |
 
 ---
