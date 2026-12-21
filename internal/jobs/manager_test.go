@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -373,5 +375,142 @@ func TestNotifier_FiresOnStartAndFinish(t *testing.T) {
 	}
 	if last := evs[len(evs)-1]; last != StatusSuccess {
 		t.Errorf("last event = %s, want success", last)
+	}
+}
+
+// waitLeaderReaped blocks until the job's group leader is gone (reaped), so
+// Getpgid on it fails — the state in which #268's cancel used to break.
+func waitLeaderReaped(t *testing.T, m *Manager, id string) {
+	t.Helper()
+	m.mu.RLock()
+	e := m.entries[id]
+	m.mu.RUnlock()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := syscall.Getpgid(e.pgid); err != nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("leader of job %s still alive", id)
+}
+
+// TestRunPipeline_CancelAfterProducerExit covers #268: once `zfs send` (the
+// group leader) has exited and been reaped, cancel must still reach
+// `zfs recv`. It used to resolve the group via Getpgid(leader), which fails
+// with ESRCH then, so the consumer could not be stopped at all.
+func TestRunPipeline_CancelAfterProducerExit(t *testing.T) {
+	m := newTestManager(t)
+	j, err := m.RunPipeline(context.Background(), "test", []string{"true"}, []string{"sleep", "30"})
+	if err != nil {
+		t.Fatalf("RunPipeline: %v", err)
+	}
+	waitLeaderReaped(t, m, j.ID)
+	if err := m.Cancel(j.ID); err != nil {
+		t.Fatalf("Cancel after producer exit: %v", err)
+	}
+	if final := waitTerminal(t, m, j.ID); final.Status != StatusCancelled {
+		t.Fatalf("status = %s, want cancelled", final.Status)
+	}
+}
+
+// TestRun_CancelAfterLeaderExit is the Run variant of #268: the leader
+// shell exits, a background child keeps the group (and the job) alive.
+func TestRun_CancelAfterLeaderExit(t *testing.T) {
+	m := newTestManager(t)
+	j, err := m.Run(context.Background(), "test", []string{"sh", "-c", "sleep 30 & exit 0"})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	waitLeaderReaped(t, m, j.ID)
+	if err := m.Cancel(j.ID); err != nil {
+		t.Fatalf("Cancel after leader exit: %v", err)
+	}
+	if final := waitTerminal(t, m, j.ID); final.Status != StatusCancelled {
+		t.Fatalf("status = %s, want cancelled", final.Status)
+	}
+}
+
+// TestCancel_GroupAlreadyGone: between the last child being reaped and
+// finish() closing e.exited, the group no longer exists. Cancel must say so
+// and leave the status alone — the job may have succeeded on its own, and
+// callers act on the difference (#222).
+func TestCancel_GroupAlreadyGone(t *testing.T) {
+	cmd := exec.Command("true")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	m := newTestManager(t)
+	e := &entry{
+		job:    Job{ID: "gone", Type: "test", Status: StatusRunning, StartedAt: time.Now().UTC()},
+		pgid:   cmd.Process.Pid, // reaped: no such group
+		exited: make(chan struct{}),
+	}
+	e.cancel = func() error { return e.terminate(nil) }
+	m.mu.Lock()
+	m.entries[e.job.ID] = e
+	m.mu.Unlock()
+
+	err := m.Cancel("gone")
+	if err == nil || !strings.Contains(err.Error(), "already exiting") {
+		t.Fatalf("Cancel on vanished group: err = %v, want an already-exiting error", err)
+	}
+	if j, _ := m.Get("gone"); j.Status != StatusRunning {
+		t.Fatalf("status = %s, want running (left for finish to settle)", j.Status)
+	}
+}
+
+// TestWriteRecord_ConcurrentWriters covers #274: finish, Run and Shutdown
+// persist without a common lock. With one shared temp path, two writers of
+// different lengths could interleave into invalid JSON, which loadFromDisk
+// then drops. Every write must land as one writer's complete record.
+func TestWriteRecord_ConcurrentWriters(t *testing.T) {
+	m := newTestManager(t)
+	long := Job{ID: "rec", Type: "test", Status: StatusRunning, Stdout: strings.Repeat("x", 256*1024)}
+	short := Job{ID: "rec", Type: "test", Status: StatusSuccess}
+	path := filepath.Join(m.stateDir, "rec.json")
+	for i := 0; i < 200; i++ {
+		var wg sync.WaitGroup
+		for _, j := range []Job{long, short, long, short} {
+			wg.Add(1)
+			go func(j Job) {
+				defer wg.Done()
+				if err := m.writeRecord(j); err != nil {
+					t.Errorf("writeRecord: %v", err)
+				}
+			}(j)
+		}
+		wg.Wait()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got Job
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatalf("iteration %d: record is not valid JSON (%d bytes): %v", i, len(b), err)
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(m.stateDir, "*tmp*")); len(left) != 0 {
+		t.Fatalf("temp files left behind: %v", left)
+	}
+}
+
+// TestLoadFromDisk_DropsStaleTemps: per-writer temp files (#274) left by a
+// crash mid-write are removed at startup instead of piling up.
+func TestLoadFromDisk_DropsStaleTemps(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := filepath.Join(dir, "jobs")
+	if err := os.MkdirAll(stateDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(stateDir, "abc.123456.tmp")
+	if err := os.WriteFile(stale, []byte(`{"id":"ab`), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewManager(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale temp file still present: %v", err)
 	}
 }
