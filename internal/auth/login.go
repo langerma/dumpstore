@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"html"
 	"math"
@@ -81,7 +82,7 @@ func handleLoginPage(cfg *Config, store *SessionStore) http.HandlerFunc {
 		}
 		errMsg := r.URL.Query().Get("error")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(loginPage(cfg.Username, errMsg)))
+		_, _ = w.Write([]byte(loginPage(errMsg)))
 	}
 }
 
@@ -96,9 +97,15 @@ func handleLogin(cfg *Config, store *SessionStore, rl *RateLimiter) http.Handler
 		username := r.FormValue("username")
 		password := r.FormValue("password")
 
-		valid := username == cfg.Username &&
-			cfg.PasswordHash != "" &&
-			VerifyPassword(cfg.PasswordHash, []byte(password)) == nil
+		var wantUser, hash string
+		cfg.View(func(c *Config) { wantUser, hash = c.Username, c.PasswordHash })
+		// Check the password even when the username is wrong, and compare
+		// the username in constant time: a wrong username must not answer
+		// faster than a wrong password, or timing reveals the admin username
+		// that the login form no longer pre-fills (#220).
+		userOK := subtle.ConstantTimeCompare([]byte(username), []byte(wantUser)) == 1
+		passOK := hash != "" && VerifyPassword(hash, []byte(password)) == nil
+		valid := userOK && passOK
 
 		if !valid {
 			http.Redirect(w, r, "/login?error=Invalid+username+or+password.", http.StatusFound)
@@ -171,7 +178,7 @@ func handleWhoami(m *Middleware) http.HandlerFunc {
 }
 
 // loginPage returns a self-contained HTML login page.
-func loginPage(username, errMsg string) string {
+func loginPage(errMsg string) string {
 	errHTML := ""
 	if errMsg != "" {
 		errHTML = `<p class="login-error">` + html.EscapeString(errMsg) + `</p>`
@@ -215,10 +222,10 @@ button:hover{opacity:.85;}
   ` + errHTML + `
   <form method="POST" action="/auth/login">
     <label><span>Username</span>
-      <input type="text" name="username" value="` + html.EscapeString(username) + `" autocomplete="username" required>
+      <input type="text" name="username" autocomplete="username" required autofocus>
     </label>
     <label><span>Password</span>
-      <input type="password" name="password" autocomplete="current-password" required autofocus>
+      <input type="password" name="password" autocomplete="current-password" required>
     </label>
     <button type="submit">Sign in</button>
   </form>

@@ -205,7 +205,7 @@ location / {
 
 ### Change password or username in the UI
 
-Go to **Users & Groups → Authentication** and use the Change Password or Change Username dialogs. Both operations go through Ansible and show the operation log.
+Go to **Users & Groups → Authentication** and use the Change Password or Change Username dialogs. Both ask for the current password, go through Ansible and show the operation log, and both end every session, yours included: you sign in again with the new credentials.
 
 ---
 

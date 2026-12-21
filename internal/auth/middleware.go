@@ -102,7 +102,8 @@ func (m *Middleware) Identity(r *http.Request) (user string, ok bool) {
 		return u, true
 	}
 	if c, err := r.Cookie(sessionCookieName); err == nil && m.store.Valid(c.Value) {
-		return m.cfg.Username, true
+		m.cfg.View(func(c *Config) { user = c.Username })
+		return user, true
 	}
 	return "", false
 }

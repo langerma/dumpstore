@@ -22,10 +22,22 @@ func freshLogin(t *testing.T, user, pass string) bool {
 	return resp.StatusCode == http.StatusFound && resp.Header.Get("Location") == "/"
 }
 
-// TestChangePassword changes the admin password, proves the existing session
-// survives and only the new password logs in, then changes it back.
-// change-username is deliberately not covered: it invalidates every session,
-// and a failure mid-test would strand the VM with unknown credentials.
+// relogin signs the shared client in again. A credential change invalidates
+// every session, the harness's own included (#271).
+func relogin(t *testing.T, pass string) {
+	t.Helper()
+	if resp := postLogin(t, adminUser, pass); resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/" {
+		t.Fatalf("re-login as %s: status %d, Location %q", adminUser, resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+// TestChangePassword changes the admin password, proves every session —
+// the caller's included — is invalidated and only the new password logs in,
+// then changes it back (#271).
+// A successful change-username is deliberately not covered: a failure
+// mid-test would strand the VM with unknown credentials. Its password
+// requirement is covered by TestChangeUsernameNeedsPassword, which changes
+// nothing.
 func TestChangePassword(t *testing.T) {
 	const newPass = "itest-new-password"
 	backupDumpstoreConf(t)
@@ -37,11 +49,15 @@ func TestChangePassword(t *testing.T) {
 	reverted := false
 	t.Cleanup(func() {
 		// Prefer the API so the running process's in-memory hash is restored
-		// too; the conf backup covers the next start if this fails.
+		// too; the conf backup covers the next start if this fails. The
+		// change killed the shared session, so sign in with the new password
+		// first, and with the original one afterwards for the next tests.
 		if !reverted {
+			relogin(t, newPass)
 			if status, b := change(newPass, adminPass); status != http.StatusOK {
 				t.Errorf("reverting admin password failed (%d): %s", status, truncate(b, 500))
 			}
+			relogin(t, adminPass)
 		}
 	})
 
@@ -62,8 +78,8 @@ func TestChangePassword(t *testing.T) {
 		t.Errorf("stored hash is not argon2id")
 	}
 
-	// The current session is not invalidated by a password change.
-	apiOK(t, "GET", "/api/v1/auth/whoami", nil)
+	// Every session issued under the old password is gone, the caller's too.
+	apiStatus(t, http.StatusUnauthorized, "GET", "/api/v1/auth/whoami", nil)
 	if freshLogin(t, adminUser, adminPass) {
 		t.Errorf("old password still logs in after change")
 	}
@@ -71,11 +87,27 @@ func TestChangePassword(t *testing.T) {
 		t.Errorf("new password does not log in")
 	}
 
+	relogin(t, newPass)
 	if status, b := change(newPass, adminPass); status != http.StatusOK {
 		t.Fatalf("change back: status %d, body: %s", status, truncate(b, 2000))
 	}
 	reverted = true
-	if !freshLogin(t, adminUser, adminPass) {
-		t.Fatalf("original password does not log in after revert")
+	relogin(t, adminPass)
+	apiOK(t, "GET", "/api/v1/auth/whoami", nil)
+}
+
+// TestChangeUsernameNeedsPassword: a session alone can't rename the admin
+// and lock everyone out (#271). Both requests are refused before anything
+// changes, so the session and the username survive.
+func TestChangeUsernameNeedsPassword(t *testing.T) {
+	for _, body := range []map[string]string{
+		{"username": "itest-renamed"},
+		{"username": "itest-renamed", "current_password": "definitely-wrong"},
+	} {
+		apiStatus(t, http.StatusUnauthorized, "PUT", "/api/v1/auth/username", body)
 	}
+	if !freshLogin(t, adminUser, adminPass) {
+		t.Fatalf("admin login broken after refused username changes")
+	}
+	apiOK(t, "GET", "/api/v1/auth/whoami", nil)
 }
