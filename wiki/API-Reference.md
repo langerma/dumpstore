@@ -1318,7 +1318,7 @@ Modify a user (`user_modify.yml`). `404` if the user doesn't exist, `403` for sy
 |-------|----------|-------------|
 | `shell` | no | New login shell; empty = unchanged |
 | `group` | no | New primary group (must already exist); empty = unchanged |
-| `user_groups` | no | Comma-separated supplementary groups. **Replaces** the current set; empty or omitted **clears all** supplementary groups |
+| `user_groups` | no | Comma-separated supplementary groups. **Replaces** the current set. Omitted = unchanged; an explicit empty string **clears all** supplementary groups |
 | `password` | no | New plaintext password; empty = unchanged |
 | `home` | no | New home directory; created as `0700` and owned by the user. Empty = unchanged |
 | `move_home` | no | With `home`: copy the old home's contents, dotfiles included, then delete the old directory |

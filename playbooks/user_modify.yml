@@ -6,7 +6,8 @@
 # Optional extra vars:
 #   shell         - new login shell
 #   primary_group - new primary group name (must already exist)
-#   user_groups   - comma-separated supplementary groups (replaces existing; empty = clear all)
+#   user_groups     - comma-separated supplementary groups (replaces existing; empty = clear all)
+#   user_groups_set - "true" to apply user_groups; otherwise supplementary groups are left unchanged (#267)
 #   password      - plaintext password; empty = no change; set via chpasswd (Linux) / pw usermod -h 0 (FreeBSD)
 #   home          - new home directory path; empty = no change
 #   move_home     - "true" to copy existing home contents (incl. dotfiles) to new path
@@ -19,6 +20,7 @@
     shell: ""
     primary_group: ""
     user_groups: ""
+    user_groups_set: "false"
     password: ""
     home: ""
     move_home: "false"
@@ -44,7 +46,7 @@
         name: "{{ username }}"
         shell: "{{ shell if shell != '' else omit }}"
         group: "{{ primary_group if primary_group != '' else omit }}"
-        groups: "{{ user_groups }}"
+        groups: "{{ user_groups if user_groups_set == 'true' else omit }}"
         append: false
         home: "{{ home if home != '' else omit }}"
         state: present

@@ -188,15 +188,16 @@ func (h *Handler) deleteUser(ctx context.Context, in userParam) (UserResult, err
 }
 
 // ModifyUserRequest is the PUT /api/v1/users/{name} body. Empty fields are
-// left unchanged.
+// left unchanged, except user_groups: omitted leaves the supplementary groups
+// unchanged, "" removes them all (#267).
 type ModifyUserRequest struct {
-	Shell      string `json:"shell,omitempty" doc:"Login shell"`
-	Group      string `json:"group,omitempty" doc:"Primary group"`
-	UserGroups string `json:"user_groups,omitempty" doc:"Comma-separated supplementary groups"`
-	Password   string `json:"password,omitempty" doc:"Plaintext password; must not contain newlines"`
-	Home       string `json:"home,omitempty" doc:"Home directory"`
-	MoveHome   bool   `json:"move_home,omitempty" doc:"Move the contents of the old home directory to the new one"`
-	SMBSync    bool   `json:"smb_sync,omitempty" doc:"Also update the user's Samba password"`
+	Shell      string  `json:"shell,omitempty" doc:"Login shell"`
+	Group      string  `json:"group,omitempty" doc:"Primary group"`
+	UserGroups *string `json:"user_groups,omitempty" doc:"Comma-separated supplementary groups; replaces the current set. Omit to leave them unchanged; an empty string removes them all"`
+	Password   string  `json:"password,omitempty" doc:"Plaintext password; must not contain newlines"`
+	Home       string  `json:"home,omitempty" doc:"Home directory"`
+	MoveHome   bool    `json:"move_home,omitempty" doc:"Move the contents of the old home directory to the new one"`
+	SMBSync    bool    `json:"smb_sync,omitempty" doc:"Also update the user's Samba password"`
 }
 
 // modifyUser handles PUT /api/v1/users/{name}
@@ -219,7 +220,7 @@ func (h *Handler) modifyUser(ctx context.Context, in struct {
 	if req.Group != "" && !validUnixName(req.Group) {
 		return UserResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid group name"))
 	}
-	if !validUnixNameList(req.UserGroups) {
+	if req.UserGroups != nil && !validUnixNameList(*req.UserGroups) {
 		return UserResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid supplementary group name"))
 	}
 	if req.Home != "" && !validShellPath(req.Home) {
@@ -248,20 +249,28 @@ func (h *Handler) modifyUser(ctx context.Context, in struct {
 	if req.SMBSync {
 		smbSync = "true"
 	}
+	// Omitted user_groups must not reach usermod as "" — that clears every
+	// supplementary group (#267). user_groups_set tells the playbook whether
+	// to touch them at all.
+	userGroups, userGroupsSet := "", "false"
+	if req.UserGroups != nil {
+		userGroups, userGroupsSet = *req.UserGroups, "true"
+	}
 
 	h.userMu.Lock()
 	defer h.userMu.Unlock()
 	out, err := h.runOp(ctx, "user_modify.yml", map[string]string{
-		"username":      name,
-		"uid":           fmt.Sprintf("%d", target.UID),
-		"shell":         req.Shell,
-		"primary_group": req.Group,
-		"user_groups":   req.UserGroups,
-		"password":      req.Password,
-		"home":          req.Home,
-		"move_home":     moveHome,
-		"smb_sync":      smbSync,
-		"uid_min":       uidMinVar(),
+		"username":        name,
+		"uid":             fmt.Sprintf("%d", target.UID),
+		"shell":           req.Shell,
+		"primary_group":   req.Group,
+		"user_groups":     userGroups,
+		"user_groups_set": userGroupsSet,
+		"password":        req.Password,
+		"home":            req.Home,
+		"move_home":       moveHome,
+		"smb_sync":        smbSync,
+		"uid_min":         uidMinVar(),
 	})
 	auditLog(ctx, "user.modify", name, err)
 	if err != nil {
