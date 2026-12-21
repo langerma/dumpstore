@@ -13,16 +13,24 @@ import (
 // shell-special characters.
 var reUsername = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9._-]{0,62}$`)
 
+// verifyCurrentPassword fails with 401 unless pw is the admin password.
+// Both credential changes require it: a stolen or forgotten-open session
+// alone must not be able to lock the admin out (#271).
+func (h *Handler) verifyCurrentPassword(pw string) error {
+	var hash string
+	h.authCfg.View(func(c *auth.Config) { hash = c.PasswordHash })
+	if hash == "" || auth.VerifyPassword(hash, []byte(pw)) != nil {
+		return errStatus(http.StatusUnauthorized, errors.New("current password is incorrect"))
+	}
+	return nil
+}
+
 func (h *Handler) changePassword(ctx context.Context, in struct {
 	Body ChangePasswordRequest `body:""`
 }) (TaskResult, error) {
 	req := in.Body
-	h.authMu.RLock()
-	pwHash := h.authCfg.PasswordHash
-	h.authMu.RUnlock()
-
-	if pwHash == "" || auth.VerifyPassword(pwHash, []byte(req.CurrentPassword)) != nil {
-		return TaskResult{}, errStatus(http.StatusUnauthorized, errors.New("current password is incorrect"))
+	if err := h.verifyCurrentPassword(req.CurrentPassword); err != nil {
+		return TaskResult{}, err
 	}
 	if len(req.NewPassword) == 0 {
 		return TaskResult{}, errStatus(http.StatusBadRequest, errors.New("new password must not be empty"))
@@ -39,10 +47,15 @@ func (h *Handler) changePassword(ctx context.Context, in struct {
 		return TaskResult{}, playbookError(err, out)
 	}
 	// Update in-memory config so subsequent logins use the new hash immediately.
-	h.authMu.Lock()
-	h.authCfg.PasswordHash = hash
-	username := h.authCfg.Username
-	h.authMu.Unlock()
+	var username string
+	h.authCfg.Update(func(c *auth.Config) {
+		c.PasswordHash = hash
+		username = c.Username
+	})
+	// Rotating the password is what an admin does after a suspected
+	// compromise: sessions issued under the old password, a stolen cookie
+	// included, must not outlive it (#271). The caller signs in again too.
+	h.authStore.DeleteAll()
 
 	auditLog(ctx, "auth.change_password", username, nil)
 	return TaskResult{Tasks: out.Steps()}, nil
@@ -58,6 +71,9 @@ func (h *Handler) changeUsername(ctx context.Context, in struct {
 	Body ChangeUsernameRequest `body:""`
 }) (TaskResult, error) {
 	req := in.Body
+	if err := h.verifyCurrentPassword(req.CurrentPassword); err != nil {
+		return TaskResult{}, err
+	}
 	if !reUsername.MatchString(req.Username) {
 		return TaskResult{}, errStatus(http.StatusBadRequest, errors.New("invalid username: use letters, digits, underscores, hyphens, dots; must start with a letter"))
 	}
@@ -70,9 +86,7 @@ func (h *Handler) changeUsername(ctx context.Context, in struct {
 	}
 	auditLog(ctx, "auth.change_username", req.Username, nil)
 
-	h.authMu.Lock()
-	h.authCfg.Username = req.Username
-	h.authMu.Unlock()
+	h.authCfg.Update(func(c *auth.Config) { c.Username = req.Username })
 
 	// Invalidate all sessions — the username changed so everyone must re-login.
 	h.authStore.DeleteAll()
@@ -81,5 +95,6 @@ func (h *Handler) changeUsername(ctx context.Context, in struct {
 
 // ChangeUsernameRequest is the PUT /api/v1/auth/username body.
 type ChangeUsernameRequest struct {
-	Username string `json:"username"`
+	Username        string `json:"username"`
+	CurrentPassword string `json:"current_password" doc:"The admin's current password (#271)"`
 }

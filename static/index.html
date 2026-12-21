@@ -1259,6 +1259,7 @@
         <label>Confirm new password
           <input type="password" id="auth-confirm-pwd" autocomplete="new-password">
         </label>
+        <p class="field-note" style="margin-top:0.5rem">All active sessions will be invalidated — you will be signed out and sign in with the new password.</p>
       </fieldset>
       <div class="dialog-actions">
         <button type="button" id="changePasswordCancelBtn" class="btn-secondary">Cancel</button>
@@ -1275,6 +1276,9 @@
         <legend>Identity</legend>
         <label>New username
           <input type="text" id="auth-new-username" autocomplete="username" spellcheck="false">
+        </label>
+        <label>Current password
+          <input type="password" id="auth-username-pwd" autocomplete="current-password">
         </label>
         <p class="field-note" style="margin-top:0.5rem">All active sessions will be invalidated — you will be signed out immediately.</p>
       </fieldset>

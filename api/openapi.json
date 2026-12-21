@@ -364,12 +364,17 @@
       },
       "ChangeUsernameRequest": {
         "properties": {
+          "current_password": {
+            "description": "The admin's current password (#271)",
+            "type": "string"
+          },
           "username": {
             "type": "string"
           }
         },
         "required": [
-          "username"
+          "username",
+          "current_password"
         ],
         "type": "object"
       },
@@ -3147,7 +3152,7 @@
     },
     "/api/v1/auth/password": {
       "put": {
-        "description": "401 when the current password is wrong.",
+        "description": "401 when the current password is wrong. Every session ends, the caller's included, so a cookie issued under the old password can't outlive it.",
         "operationId": "authSetPassword",
         "parameters": [
           {
@@ -3196,7 +3201,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Change the admin password",
+        "summary": "Change the admin password (ends all sessions)",
         "tags": [
           "auth"
         ],
@@ -3208,6 +3213,7 @@
     },
     "/api/v1/auth/username": {
       "put": {
+        "description": "Requires the current password; 401 when it is missing or wrong.",
         "operationId": "authSetUsername",
         "parameters": [
           {

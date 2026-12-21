@@ -43,7 +43,7 @@ Sessions are kept in memory: all sessions are lost on restart. Expiry is fixed a
 
 ### GET /login
 
-Serves the HTML login form. Redirects (`302`) to `/` if the request already carries a valid session cookie. The `error` query parameter is shown above the form (HTML-escaped); the username field is pre-filled with the configured username.
+Serves the HTML login form. Redirects (`302`) to `/` if the request already carries a valid session cookie. The `error` query parameter is shown above the form (HTML-escaped); the username field is left empty, so the page doesn't reveal the admin username (#220). `POST /auth/login` checks the password even when the username is wrong and compares the username in constant time, so response timing doesn't reveal it either.
 
 ### POST /auth/login
 
@@ -96,23 +96,24 @@ Deletes the session server-side, expires the cookie (`Max-Age=-1`), and redirect
 | `current_password` | yes | Must match the stored hash |
 | `new_password` | yes | Non-empty; no other strength rules |
 
-The new password is hashed (argon2id) in Go and written to `password_hash` in `dumpstore.conf` by `auth_set_password.yml`. The new hash is used for the next login straight away; existing sessions stay valid. Returns Ansible task steps.
+The new password is hashed (argon2id) in Go and written to `password_hash` in `dumpstore.conf` by `auth_set_password.yml`. The new hash is used for the next login straight away. Then **all sessions are invalidated**, including the caller's, so a cookie issued under the old password (a stolen one included) can't outlive it (#271). Returns Ansible task steps.
 
 `400` invalid body or empty `new_password` · `401 "current password is incorrect"` (also when no password is configured) · `500` hashing or playbook failure.
 
 ### PUT /api/v1/auth/username
 
 ```json
-{ "username": "storage-admin" }
+{ "username": "storage-admin", "current_password": "secret" }
 ```
 
 | Field | Required | Description |
 |-------|----------|-------------|
 | `username` | yes | `^[a-zA-Z][a-zA-Z0-9._-]{0,62}$` — starts with a letter, max 63 chars |
+| `current_password` | yes | Must match the stored hash, so a session alone can't rename the admin and lock everyone out (#271) |
 
-Does not ask for the current password. Writes `username` in `dumpstore.conf` via `auth_set_username.yml`, then **invalidates all sessions**, including the caller's, so everyone has to log in again. Returns Ansible task steps.
+Writes `username` in `dumpstore.conf` via `auth_set_username.yml`, then **invalidates all sessions**, including the caller's, so everyone has to log in again. Returns Ansible task steps.
 
-`400` invalid body or username · `500` playbook failure.
+`400` invalid body or username · `401 "current password is incorrect"` (missing or wrong; checked first) · `500` playbook failure.
 
 ---
 

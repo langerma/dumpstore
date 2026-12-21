@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -31,7 +32,15 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 }
 
 // Config holds all authentication configuration persisted to disk.
+//
+// One Config is shared by internal/auth (login, session identity) and
+// internal/api (password, username and TLS changes), so every access to the
+// fields that change at runtime — Username, PasswordHash and the TLS/ACME
+// settings — goes through View or Update (#270). SessionTTL, TrustedProxies
+// and UnprotectedPaths are fixed after load and read directly.
 type Config struct {
+	mu sync.RWMutex
+
 	Username         string   `json:"username"`
 	PasswordHash     string   `json:"password_hash"`
 	SessionTTL       Duration `json:"session_ttl"`
@@ -47,6 +56,20 @@ type Config struct {
 	ACMEEnabled bool   `json:"acme_enabled"`
 	ACMEEmail   string `json:"acme_email"`
 	ACMEDomain  string `json:"acme_domain"`
+}
+
+// View calls fn with the config read-locked. fn must not retain c.
+func (c *Config) View(fn func(c *Config)) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	fn(c)
+}
+
+// Update calls fn with the config write-locked.
+func (c *Config) Update(fn func(c *Config)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	fn(c)
 }
 
 // defaults fills zero-value fields with sensible defaults.

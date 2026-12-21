@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"time"
+
+	"dumpstore/internal/auth"
 )
 
 var (
@@ -37,16 +39,17 @@ type tlsStatusResponse struct {
 
 // getTLSStatus returns the current TLS configuration and cert metadata.
 func (h *Handler) getTLSStatus(context.Context, struct{}) (tlsStatusResponse, error) {
-	h.authMu.RLock()
-	resp := tlsStatusResponse{
-		Enabled:    h.authCfg.TLSEnabled,
-		CertPath:   h.authCfg.TLSCertPath,
-		KeyPath:    h.authCfg.TLSKeyPath,
-		ACMEEmail:  h.authCfg.ACMEEmail,
-		ACMEDomain: h.authCfg.ACMEDomain,
-	}
-	certPath := h.authCfg.TLSCertPath
-	h.authMu.RUnlock()
+	var resp tlsStatusResponse
+	h.authCfg.View(func(c *auth.Config) {
+		resp = tlsStatusResponse{
+			Enabled:    c.TLSEnabled,
+			CertPath:   c.TLSCertPath,
+			KeyPath:    c.TLSKeyPath,
+			ACMEEmail:  c.ACMEEmail,
+			ACMEDomain: c.ACMEDomain,
+		}
+	})
+	certPath := resp.CertPath
 
 	if certPath != "" {
 		if meta, err := parseCertMeta(certPath); err == nil {
@@ -103,11 +106,11 @@ func (h *Handler) tlsGenCert(ctx context.Context, in struct {
 		return TaskResult{}, opError(cfgErr, steps)
 	}
 
-	h.authMu.Lock()
-	h.authCfg.TLSCertPath = certPath
-	h.authCfg.TLSKeyPath = keyPath
-	h.authCfg.TLSEnabled = true
-	h.authMu.Unlock()
+	h.authCfg.Update(func(c *auth.Config) {
+		c.TLSCertPath = certPath
+		c.TLSKeyPath = keyPath
+		c.TLSEnabled = true
+	})
 
 	auditLog(ctx, "tls.gencert", req.Hostname, nil)
 
@@ -149,11 +152,11 @@ func (h *Handler) tlsSetConfig(ctx context.Context, in struct {
 		return TaskResult{}, playbookError(err, out)
 	}
 
-	h.authMu.Lock()
-	h.authCfg.TLSCertPath = req.CertPath
-	h.authCfg.TLSKeyPath = req.KeyPath
-	h.authCfg.TLSEnabled = true
-	h.authMu.Unlock()
+	h.authCfg.Update(func(c *auth.Config) {
+		c.TLSCertPath = req.CertPath
+		c.TLSKeyPath = req.KeyPath
+		c.TLSEnabled = true
+	})
 
 	auditLog(ctx, "tls.set_config", req.CertPath, nil)
 	return TaskResult{Tasks: out.Steps()}, nil
@@ -213,14 +216,14 @@ func (h *Handler) tlsAcmeIssue(ctx context.Context, in struct {
 		return TaskResult{}, opError(cfgErr, steps)
 	}
 
-	h.authMu.Lock()
-	h.authCfg.TLSCertPath = certPath
-	h.authCfg.TLSKeyPath = keyPath
-	h.authCfg.TLSEnabled = true
-	h.authCfg.ACMEEnabled = true
-	h.authCfg.ACMEEmail = req.Email
-	h.authCfg.ACMEDomain = req.Domain
-	h.authMu.Unlock()
+	h.authCfg.Update(func(c *auth.Config) {
+		c.TLSCertPath = certPath
+		c.TLSKeyPath = keyPath
+		c.TLSEnabled = true
+		c.ACMEEnabled = true
+		c.ACMEEmail = req.Email
+		c.ACMEDomain = req.Domain
+	})
 
 	auditLog(ctx, "tls.acme_issue", req.Domain, nil)
 
@@ -238,12 +241,11 @@ type ACMEIssueRequest struct {
 
 // tlsAcmeRenew renews the ACME certificate using stored config.
 func (h *Handler) tlsAcmeRenew(ctx context.Context, _ struct{}) (TaskResult, error) {
-	h.authMu.RLock()
-	acmeEnabled := h.authCfg.ACMEEnabled
-	acmeEmail := h.authCfg.ACMEEmail
-	acmeDomain := h.authCfg.ACMEDomain
-	certPath := h.authCfg.TLSCertPath
-	h.authMu.RUnlock()
+	var acmeEnabled bool
+	var acmeEmail, acmeDomain, certPath string
+	h.authCfg.View(func(c *auth.Config) {
+		acmeEnabled, acmeEmail, acmeDomain, certPath = c.ACMEEnabled, c.ACMEEmail, c.ACMEDomain, c.TLSCertPath
+	})
 
 	if !acmeEnabled {
 		return TaskResult{}, errStatus(http.StatusBadRequest, errors.New("ACME is not configured"))

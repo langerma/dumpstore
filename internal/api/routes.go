@@ -324,9 +324,10 @@ func (h *Handler) RegisterRoutes(reg *apispec.Registry) {
 	handle(reg, route("POST /api/v1/tls/self-signed", "tls.generateSelfSigned", "Generate a self-signed certificate", fails(http.StatusBadRequest)), h.tlsGenCert)
 	handle(reg, route("POST /api/v1/tls/acme/issue", "tls.acmeIssue", "Issue a certificate via ACME", fails(http.StatusBadRequest)), h.tlsAcmeIssue)
 	handle(reg, route("POST /api/v1/tls/acme/renew", "tls.acmeRenew", "Renew the ACME certificate", fails(http.StatusBadRequest)), h.tlsAcmeRenew)
-	handle(reg, route("PUT /api/v1/auth/password", "auth.setPassword", "Change the admin password",
-		fails(http.StatusBadRequest, http.StatusUnauthorized), describe("401 when the current password is wrong.")), h.changePassword)
-	handle(reg, route("PUT /api/v1/auth/username", "auth.setUsername", "Change the admin username (ends all sessions)", fails(http.StatusBadRequest)), h.changeUsername)
+	handle(reg, route("PUT /api/v1/auth/password", "auth.setPassword", "Change the admin password (ends all sessions)",
+		fails(http.StatusBadRequest, http.StatusUnauthorized), describe("401 when the current password is wrong. Every session ends, the caller's included, so a cookie issued under the old password can't outlive it.")), h.changePassword)
+	handle(reg, route("PUT /api/v1/auth/username", "auth.setUsername", "Change the admin username (ends all sessions)",
+		fails(http.StatusBadRequest, http.StatusUnauthorized), describe("Requires the current password; 401 when it is missing or wrong.")), h.changeUsername)
 
 	// The spec itself. Built once on first request, after main has
 	// registered every route (including internal/auth's).

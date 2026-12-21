@@ -106,23 +106,31 @@ document.getElementById('changePasswordForm').addEventListener('submit', async e
   const op = startOp('Change Password');
   try {
     const result = await op.api('PUT', v1`/auth/password`, { current_password: cur, new_password: np });
-    op.done('Change Password', result?.tasks);
-    toast('Password updated.', 'ok');
+    op.done('Password changed — sign in again', result?.tasks);
+    // The server invalidated every session, this one included (#271): go to
+    // the login page however the op-log is closed (#232).
+    opLogDialog.addEventListener('close', () => { window.location.href = '/login'; }, { once: true });
   } catch (err) { op.done('Change Password', err.tasks, err.message); }
 });
 
 // Change Username dialog
 const changeUsernameDialog = document.getElementById('changeUsernameDialog');
-document.getElementById('changeUsernameBtn').addEventListener('click', () => changeUsernameDialog.showModal());
+document.getElementById('changeUsernameBtn').addEventListener('click', () => {
+  document.getElementById('auth-new-username').value = '';
+  document.getElementById('auth-username-pwd').value = '';
+  changeUsernameDialog.showModal();
+});
 document.getElementById('changeUsernameCancelBtn').addEventListener('click', () => changeUsernameDialog.close());
 document.getElementById('changeUsernameForm').addEventListener('submit', async e => {
   e.preventDefault();
   const username = document.getElementById('auth-new-username').value.trim();
+  const current_password = document.getElementById('auth-username-pwd').value;
   if (!username) { toast('Username must not be empty.', 'err'); return; }
+  if (!current_password) { toast('Enter your current password.', 'err'); return; }
   changeUsernameDialog.close();
   const op = startOp('Change Username');
   try {
-    const result = await op.api('PUT', v1`/auth/username`, { username });
+    const result = await op.api('PUT', v1`/auth/username`, { username, current_password });
     op.done('Username changed — sign in again', result?.tasks);
     // The server invalidated every session: go to the login page however the
     // op-log is closed (button or Esc), not only via its Close button (#232).

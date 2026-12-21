@@ -225,7 +225,6 @@ type Handler struct {
 	smbMu      sync.Mutex   // serialises smb.conf read-modify-write cycles
 	refMu      sync.Mutex   // serialises dataset destroy/rename/re-mount against adding references to datasets (#183); taken before smbMu and iscsiMu
 	iscsiMu    sync.Mutex   // serialises ctl.conf read-modify-write cycles (#186)
-	authMu     sync.RWMutex // protects concurrent access to authCfg fields
 	authCfg    *auth.Config
 	authStore  *auth.SessionStore
 	configPath string
@@ -249,20 +248,6 @@ func NewHandler(runner *ansible.Runner, version string, b *broker.Broker, jm *jo
 		authStore:  authStore,
 		configPath: configPath,
 	}
-}
-
-// AuthCfgRead calls fn while holding the authCfg read lock.
-func (h *Handler) AuthCfgRead(fn func(*auth.Config)) {
-	h.authMu.RLock()
-	defer h.authMu.RUnlock()
-	fn(h.authCfg)
-}
-
-// AuthCfgWrite calls fn while holding the authCfg write lock.
-func (h *Handler) AuthCfgWrite(fn func(*auth.Config)) {
-	h.authMu.Lock()
-	defer h.authMu.Unlock()
-	fn(h.authCfg)
 }
 
 // auditLog emits a structured audit log line for every mutating API operation.
