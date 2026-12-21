@@ -2,6 +2,7 @@ package replication
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -92,7 +93,8 @@ func listTargetSnaps(target, remote string) ([]string, error) {
 		err error
 	)
 	if remote != "" {
-		out, err = runOut("ssh", append([]string{"-o", "BatchMode=yes", remote, "zfs"}, args...)...)
+		argv := SSHCommand(remote, append([]string{"zfs"}, args...)...)
+		out, err = runOut(argv[0], argv[1:]...)
 	} else {
 		out, err = runOut("zfs", args...)
 	}
@@ -242,10 +244,37 @@ func destroyRemoteOrLocal(snap, remote string, recursive bool) error {
 	}
 	args = append(args, snap)
 	if remote != "" {
-		return runCmd("ssh", append([]string{"-o", "BatchMode=yes", remote, "zfs"}, args...)...)
+		argv := SSHCommand(remote, append([]string{"zfs"}, args...)...)
+		return runCmd(argv[0], argv[1:]...)
 	}
 	return runCmd("zfs", args...)
 }
+
+// SSHCommand returns the argv that runs args on remote over ssh. Every ssh
+// call dumpstore makes goes through it (#276): BatchMode never prompts, and
+// ConnectTimeout plus ServerAlive* make an unreachable or silently dead peer
+// fail within about a minute instead of hanging forever — a hung ssh used to
+// pin a replication task in "running" until the service restarted.
+func SSHCommand(remote string, args ...string) []string {
+	return append([]string{"ssh",
+		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=15",
+		"-o", "ServerAliveInterval=15",
+		"-o", "ServerAliveCountMax=3",
+		remote}, args...)
+}
+
+// cmdTimeout bounds each zfs/ssh command the runner issues itself (listing,
+// snapshot, hold, release, destroy) — not the transfer, which is a
+// cancellable job (#276). Generous, so a slow destroy on a busy pool isn't
+// cut off; a command still running after it is killed. A zfs process blocked
+// uninterruptibly in the kernel can't be killed by anything, so this bounds
+// hangs in ssh and userland, not a stuck pool. A variable for tests.
+var cmdTimeout = 2 * time.Minute
+
+// cmdWaitDelay lets Wait return even if a grandchild keeps an output pipe
+// open after the command was killed.
+const cmdWaitDelay = 5 * time.Second
 
 // runCmd and runOut run zfs/ssh for the package. They are variables so unit
 // tests can record commands and return canned listings instead.
@@ -256,22 +285,24 @@ var (
 
 // execCmd runs a command and returns an error containing stderr on failure.
 func execCmd(name string, args ...string) error {
-	var stderr bytes.Buffer
-	cmd := exec.Command(name, args...)
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return nil
+	_, err := execOut(name, args...)
+	return err
 }
 
-// execOut runs a command and returns stdout on success.
+// execOut runs a command, bounded by cmdTimeout, and returns stdout on
+// success.
 func execOut(name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
+	defer cancel()
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(name, args...)
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = cmdWaitDelay
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			err = fmt.Errorf("timed out after %s", cmdTimeout)
+		}
 		return nil, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.Bytes(), nil

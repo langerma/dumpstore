@@ -238,22 +238,34 @@ func pruneSelection(sortedOldestFirst []string, keep int) []string {
 	return out
 }
 
+// cmdTimeout bounds each zfs command (snapshot, destroy, list) so a hung one
+// can't pin a schedule bucket in "running" forever (#276). Generous, so a slow
+// destroy on a busy pool isn't cut off. A zfs process blocked uninterruptibly
+// in the kernel can't be killed by anything; this bounds userland hangs. A
+// variable for tests.
+var cmdTimeout = 2 * time.Minute
+
+// cmdWaitDelay lets Wait return even if a grandchild keeps an output pipe
+// open after the command was killed.
+const cmdWaitDelay = 5 * time.Second
+
 func runCmd(name string, args ...string) error {
-	var stderr bytes.Buffer
-	cmd := exec.Command(name, args...)
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return nil
+	_, err := runOut(name, args...)
+	return err
 }
 
 func runOut(name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
+	defer cancel()
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(name, args...)
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = cmdWaitDelay
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			err = fmt.Errorf("timed out after %s", cmdTimeout)
+		}
 		return nil, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.Bytes(), nil

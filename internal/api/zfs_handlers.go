@@ -11,6 +11,7 @@ import (
 
 	"dumpstore/internal/ansible"
 	"dumpstore/internal/ops"
+	"dumpstore/internal/replication"
 	"dumpstore/internal/schema"
 	"dumpstore/internal/smart"
 	"dumpstore/internal/zfs"
@@ -515,7 +516,7 @@ func (h *Handler) sendSnapshot(ctx context.Context, in struct {
 
 	var recv []string
 	if req.Remote != "" {
-		recv = []string{"ssh", "-o", "BatchMode=yes", req.Remote, "zfs", "recv", req.Target}
+		recv = replication.SSHCommand(req.Remote, "zfs", "recv", req.Target)
 	} else {
 		recv = []string{"zfs", "recv", req.Target}
 	}
