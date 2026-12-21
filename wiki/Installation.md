@@ -263,6 +263,7 @@ sudo ./dumpstore -addr :8080 -dir .
 | `-addr` | `:8080` | Listen address for HTTP. Forced to `127.0.0.1:8080` while no password is configured; ignored with `--tls` |
 | `-dir` | executable's directory | Base directory containing `playbooks/` and `static/` |
 | `-config` | `/etc/dumpstore/dumpstore.conf` (Linux), `/usr/local/etc/dumpstore/dumpstore.conf` (FreeBSD) | Config file (auth, TLS) |
+| `-state-dir` | `/var/lib/dumpstore` (Linux), `/var/db/dumpstore` (FreeBSD) | Job records and replication tasks; `make dev` points it into the repo (`.cache/dev/state`) |
 | `-set-password` | `false` | Prompt for a new admin password, write its hash to `-config`, and exit |
 | `-tls` | `false` | Serve HTTPS with the configured certificate (see [TLS / HTTPS](#tls--https)) |
 | `-tls-port` | `443` | HTTPS port when `--tls` is set |

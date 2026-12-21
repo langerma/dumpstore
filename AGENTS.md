@@ -102,7 +102,7 @@ External Go dependencies:
 ## Local development, install & release
 
 ```bash
-make dev                  # run the UI on any machine (macOS too) against the CLI stubs in dev/bin/ (zfs, zpool, ansible-playbook)
+make dev                  # run the UI on any machine (macOS too, no root) on 127.0.0.1:8090 against the CLI stubs in dev/bin/ (zfs, zpool, ansible-playbook; DEV_ANSIBLE=ignored|fail simulates step outcomes)
 make vm-linux-start       # Lima VM: Ubuntu 24.04 + ZFS + Ansible (UI on :8080); first run creates it
 make vm-linux-deploy      # pack the tree, copy it in, `make install` inside the VM
 make vm-linux-ssh         # shell in the VM

@@ -780,7 +780,9 @@ export async function openAutoSnapDialog(name) {
   document.getElementById('autoSnapDialog').showModal();
   try {
     const props = await api('GET', v1`/datasets/${name}/auto-snapshot`);
-    state.autoSnapshot[name] = props;
+    // Through storeSet so subscribers (the dataset row's snap chip, the
+    // drawer badge) see it; a direct write left them stale (#278).
+    storeSet('autoSnapshot', { ...state.autoSnapshot, [name]: props });
     _populateAutoSnapDialog(props);
   } catch (e) {
     document.getElementById('autoSnapDialog').close();

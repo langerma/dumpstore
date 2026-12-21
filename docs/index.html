@@ -680,7 +680,7 @@
           <span class="pool-name">Per-operation progress</span>
           <span class="health-badge badge-blue">X-Operation-ID</span>
         </div>
-        <p>Every write gets an operation ID; a playbook step that failed under <code>ignore_errors</code> shows as <em>ignored</em> and doesn't fail the write, and a timed-out playbook is stopped together with its module processes. Live op-log steps are tagged with it, so each tab and client sees only its own operation's progress, even when several run at once. If the connection drops mid-write, the UI fetches the missing steps and the final result from <code>GET /api/v1/operations/{id}</code>, and a write the browser retransmits is refused instead of running twice.</p>
+        <p>Every write gets an operation ID; a playbook step that failed under <code>ignore_errors</code> shows as <em>ignored</em> and doesn't fail the write, and a timed-out playbook is stopped together with its module processes. Live op-log steps are tagged with it, so each tab and client sees only its own operation's progress, even when several run at once. If the connection drops mid-write, the UI fetches the missing steps and the final result from <code>GET /api/v1/operations/{id}</code>, and a write the browser retransmits is refused instead of running twice. If the refresh after a successful write fails, the view keeps what it showed and says so; it never empties a list as if the data were gone.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
