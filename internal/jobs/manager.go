@@ -43,6 +43,11 @@ const (
 	// exiting anyway, and a job that ignores SIGTERM for five seconds is not
 	// going to finish a transfer.
 	ShutdownGracePeriod = 5 * time.Second
+
+	// finishWaitPeriod bounds how long Shutdown waits, after its kill sweep,
+	// for the jobs' finish() calls to persist their final records. A
+	// pipeline drains its output for up to collectGracePeriod first.
+	finishWaitPeriod = collectGracePeriod + time.Second
 )
 
 // Notifier is invoked when a job's state changes (creation, start, finish).
@@ -107,6 +112,34 @@ func escalateKill(e *entry, pgid int, afterSigkill func()) {
 	}
 }
 
+// errJobExiting: the job's process group is already gone, but finish() has
+// not recorded the result yet (it drains the output first).
+var errJobExiting = errors.New("already exiting")
+
+// terminate sends SIGTERM to the job's process group and arms the SIGKILL
+// escalation. It signals the recorded pgid, never Getpgid(leader): the
+// leader is reaped as soon as it exits (in a pipeline that is `zfs send`),
+// while the rest of the group (`zfs recv`) keeps running, so resolving the
+// group through the leader fails with ESRCH and the job could not be
+// cancelled at all (#268). Same rule as Shutdown (#226), with the #222
+// guard: once e.exited is closed the pgid may have been reused.
+func (e *entry) terminate(afterSigkill func()) error {
+	select {
+	case <-e.exited:
+		return errJobExiting
+	default:
+	}
+	if err := syscall.Kill(-e.pgid, syscall.SIGTERM); err != nil {
+		if errors.Is(err, syscall.ESRCH) {
+			// Every member is gone; finish() is about to settle the job.
+			return errJobExiting
+		}
+		return err
+	}
+	go escalateKill(e, e.pgid, afterSigkill)
+	return nil
+}
+
 // startJobSpan opens a root span covering the whole job lifetime. Jobs outlive
 // the dispatching HTTP request, so the request's span (if any) is attached as
 // a link rather than a parent.
@@ -148,6 +181,12 @@ type Manager struct {
 	// RunPipeline refuse new work, so no job can be dispatched behind the
 	// sweep's back and orphaned at exit (#226).
 	shuttingDown atomic.Bool
+
+	// monitors counts job monitor goroutines; each is done once finish()
+	// has persisted the job's final record. Add runs under mu at insertion,
+	// where shuttingDown is checked, so Shutdown never waits on a counter
+	// that can still grow.
+	monitors sync.WaitGroup
 }
 
 // errShuttingDown is returned by Run/RunPipeline once Shutdown has begun.
@@ -180,6 +219,12 @@ func (m *Manager) loadFromDisk() error {
 		return fmt.Errorf("read jobs dir: %w", err)
 	}
 	for _, de := range dirEntries {
+		if !de.IsDir() && filepath.Ext(de.Name()) == ".tmp" {
+			// A writeRecord cut short by a crash (#274). Nothing writes
+			// yet — this runs from NewManager — so it is safe to drop.
+			_ = os.Remove(filepath.Join(m.stateDir, de.Name()))
+			continue
+		}
 		if de.IsDir() || filepath.Ext(de.Name()) != ".json" {
 			continue
 		}
@@ -261,17 +306,7 @@ func (m *Manager) Run(callerCtx context.Context, jobType string, argv []string) 
 	// SIGKILL after a grace window. Killing the group rather than the leader
 	// catches `bash -c "zfs send | zfs recv"` whose pipeline children would
 	// otherwise survive the wrapper's death.
-	e.cancel = func() error {
-		pgid, err := syscall.Getpgid(pid)
-		if err != nil {
-			return err
-		}
-		if err := syscall.Kill(-pgid, syscall.SIGTERM); err != nil {
-			return err
-		}
-		go escalateKill(e, pgid, cancel)
-		return nil
-	}
+	e.cancel = func() error { return e.terminate(cancel) }
 
 	m.mu.Lock()
 	if m.shuttingDown.Load() {
@@ -286,6 +321,7 @@ func (m *Manager) Run(callerCtx context.Context, jobType string, argv []string) 
 		return Job{}, errShuttingDown
 	}
 	m.entries[id] = e
+	m.monitors.Add(1)
 	m.mu.Unlock()
 	snap := e.snapshot()
 	if err := m.writeRecord(snap); err != nil {
@@ -299,6 +335,7 @@ func (m *Manager) Run(callerCtx context.Context, jobType string, argv []string) 
 	go func() { defer wg.Done(); m.collect(e, stderrR, false) }()
 
 	go func() {
+		defer m.monitors.Done()
 		err := cmd.Wait()
 		_ = stdoutW.Close()
 		_ = stderrW.Close()
@@ -410,17 +447,7 @@ func (m *Manager) RunPipeline(callerCtx context.Context, jobType string, left, r
 			append(append([]string{}, left...), append([]string{"|"}, right...)...)),
 		exited: make(chan struct{}),
 	}
-	e.cancel = func() error {
-		pgid, err := syscall.Getpgid(leaderPid)
-		if err != nil {
-			return err
-		}
-		if err := syscall.Kill(-pgid, syscall.SIGTERM); err != nil {
-			return err
-		}
-		go escalateKill(e, pgid, nil)
-		return nil
-	}
+	e.cancel = func() error { return e.terminate(nil) }
 
 	m.mu.Lock()
 	if m.shuttingDown.Load() {
@@ -433,6 +460,7 @@ func (m *Manager) RunPipeline(callerCtx context.Context, jobType string, left, r
 		return Job{}, errShuttingDown
 	}
 	m.entries[id] = e
+	m.monitors.Add(1)
 	m.mu.Unlock()
 	snap := e.snapshot()
 	if err := m.writeRecord(snap); err != nil {
@@ -446,6 +474,7 @@ func (m *Manager) RunPipeline(callerCtx context.Context, jobType string, left, r
 	go func() { defer wg.Done(); m.collect(e, stderrR, false) }()
 
 	go func() {
+		defer m.monitors.Done()
 		leftErr := leftCmd.Wait()
 		rightErr := rightCmd.Wait()
 		// Both children are dead, so every write end they held is closed and
@@ -590,6 +619,11 @@ func (m *Manager) Cancel(id string) error {
 		return errors.New("no cancel handle (job not started)")
 	}
 	if err := cancel(); err != nil {
+		if errors.Is(err, errJobExiting) {
+			// The status stays as is: finish() records the real result,
+			// which may be success (#222).
+			return fmt.Errorf("job %q %w", id, errJobExiting)
+		}
 		return fmt.Errorf("signal: %w", err)
 	}
 	// Signal delivered. Record the cancellation unless the job finished
@@ -615,6 +649,10 @@ func (m *Manager) Cancel(id string) error {
 // meantime keep their terminal status.
 func (m *Manager) Shutdown(grace time.Duration) {
 	m.shuttingDown.Store(true)
+	// Return only once the jobs' final records are on disk (bounded): finish()
+	// runs after e.exited is closed, so without this the process could exit
+	// mid-write and the record would lose its exit code.
+	defer m.waitMonitors(finishWaitPeriod)
 
 	m.mu.Lock()
 	var live []*entry
@@ -659,6 +697,13 @@ func (m *Manager) Shutdown(grace time.Duration) {
 	// grandchildren remain in the group, and cancel's 10 s escalation is
 	// superseded by our own shorter deadline.
 	for _, e := range live {
+		// Same guard as the SIGKILL sweep below (#281): a job whose
+		// children were reaped since we collected it may have a reused pgid.
+		select {
+		case <-e.exited:
+			continue
+		default:
+		}
 		if e.pgid > 0 {
 			_ = syscall.Kill(-e.pgid, syscall.SIGTERM)
 		}
@@ -691,6 +736,19 @@ func (m *Manager) Shutdown(grace time.Duration) {
 		if e.pgid > 0 {
 			_ = syscall.Kill(-e.pgid, syscall.SIGKILL)
 		}
+	}
+}
+
+// waitMonitors waits up to d for every job monitor to finish.
+func (m *Manager) waitMonitors(d time.Duration) {
+	done := make(chan struct{})
+	go func() { m.monitors.Wait(); close(done) }()
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		slog.Warn("jobs: shutdown did not see every job record persisted in time")
 	}
 }
 
@@ -784,12 +842,29 @@ func (m *Manager) writeRecord(j Job) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(m.stateDir, j.ID+".json")
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o640); err != nil {
+	// Each writer gets its own temp file (#274): finish, Run and Shutdown
+	// persist without a common lock, and a shared "<id>.json.tmp" let two
+	// writers interleave into invalid JSON, or rename the file out from
+	// under each other. Whichever rename lands last wins, intact.
+	f, err := os.CreateTemp(m.stateDir, j.ID+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	tmp := f.Name()
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Chmod(0o640)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, filepath.Join(m.stateDir, j.ID+".json"))
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }
 
 func (m *Manager) fire(j Job) {

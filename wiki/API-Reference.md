@@ -734,7 +734,7 @@ Returns `404 operation not found or expired` for unknown IDs. Records are held i
 
 ## Jobs
 
-Long-running data-plane operations (job types `snapshot.send`, `replication.run`, `dataset.rewrite`) run as direct child processes outside Ansible, since they may run for hours. Each job has a status (`running`, `success`, `failed`, `cancelled`, `interrupted`), the captured argv, bounded stdout/stderr tails (last 64 KiB each), and timestamps. Records are persisted to disk so status survives a restart. At shutdown the manager marks every `running` job `interrupted`, signals its process group (SIGTERM, SIGKILL after a 5 s grace), and refuses new dispatches — no child process outlives the service. A job found `running` on disk after a crash is rewritten to `interrupted` on next boot.
+Long-running data-plane operations (job types `snapshot.send`, `replication.run`, `dataset.rewrite`) run as direct child processes outside Ansible, since they may run for hours. Each job has a status (`running`, `success`, `failed`, `cancelled`, `interrupted`), the captured argv, bounded stdout/stderr tails (last 64 KiB each), and timestamps. Records are persisted to disk so status survives a restart. At shutdown the manager marks every `running` job `interrupted`, signals its process group (SIGTERM, SIGKILL after a 5 s grace), and refuses new dispatches — no child process outlives the service. Shutdown then waits briefly (up to 3 s) for the final records to be written. Each record write uses its own temp file and an atomic rename, so concurrent updates can't corrupt it (#274). A job found `running` on disk after a crash is rewritten to `interrupted` on next boot.
 
 ### GET /api/v1/jobs
 
@@ -746,7 +746,7 @@ Returns a single job's full record (including stdout/stderr tail).
 
 ### POST /api/v1/jobs/{id}/cancel
 
-Sends SIGTERM to the job's process group, escalating to SIGKILL after a 10 s grace. Returns `204 No Content` on success, `400` if the job is already terminal. The cancellation is recorded only after the signal was delivered, and skipped when the job completed in the meantime — a job that finished on its own keeps its real status (#222). The SIGKILL escalation is cancelled when the job exits, so it never fires at a reused process-group ID.
+Sends SIGTERM to the job's process group, escalating to SIGKILL after a 10 s grace. The group is signalled by its recorded ID, so a pipeline can still be cancelled after its first process (`zfs send`) has exited (#268). Returns `204 No Content` on success, `400` if the job is already terminal, or if its processes have all exited and only the final result is still being recorded (`job "<id>" already exiting`; the job then keeps the status it actually ended with). The cancellation is recorded only after the signal was delivered, and skipped when the job completed in the meantime — a job that finished on its own keeps its real status (#222). The SIGKILL escalation is cancelled when the job exits, so it never fires at a reused process-group ID.
 
 ### DELETE /api/v1/jobs/{id}
 
