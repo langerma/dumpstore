@@ -116,7 +116,7 @@ export function fmtUptime(secs) {
 export const opLogDialog = document.getElementById('opLogDialog');
 document.getElementById('opLogClose').addEventListener('click', () => opLogDialog.close());
 
-const stepIcons = { ok: '✓', changed: '●', failed: '✗', skipped: '–' };
+const stepIcons = { ok: '✓', changed: '●', failed: '✗', ignored: '!', skipped: '–' };
 
 function showOpLogRunning(title) {
   document.getElementById('opLogTitle').textContent = title;

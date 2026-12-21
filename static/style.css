@@ -674,6 +674,7 @@ dialog label select:focus,
 .op-step.failed  { background: #2a1010; }
 .op-step.failed  .op-step-icon { color: var(--red); }
 .op-step.skipped .op-step-icon { color: var(--text-muted); }
+.op-step.ignored .op-step-icon { color: var(--yellow); }
 .op-step.running .op-step-icon { color: var(--accent); display: inline-block; animation: spin 1s linear infinite; }
 .op-error {
   color: var(--red);
