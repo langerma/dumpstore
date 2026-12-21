@@ -88,7 +88,6 @@
 
 | Bug                                                                                         | Priority | Issue                                                   | Notes                                                                                                   |
 |---------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
-| User edit without `user_groups` strips all supplementary groups | High | [#267](https://github.com/langerma/dumpstore/issues/267) | `user_modify.yml` passes `groups: ""` with `append: false`; needs the `omit` guard `user_create.yml` already has |
 | Pipeline job cancel fails once the producer child has exited | High | [#268](https://github.com/langerma/dumpstore/issues/268) | Cancel resolves the pgid via `Getpgid` on the reaped leader (ESRCH); signal the recorded pgid like `Shutdown` (#265) |
 | Auth allowlist bypassed with percent-encoded paths | High | [#269](https://github.com/langerma/dumpstore/issues/269) | `/metrics/..%2fapp.js` serves `static/` without a session; API stays unreachable. Reject non-canonical paths |
 | iSCSI CHAP stdin task lacks `no_log` | High | [#272](https://github.com/langerma/dumpstore/issues/272) | Secret can reach op-log, SSE and journald; also the saveconfig read-back. Follow-up to #218 |
