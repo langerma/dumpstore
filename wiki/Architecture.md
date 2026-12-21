@@ -134,7 +134,11 @@ handlers.go: return 201 {"snapshot":"tank/data@bkp","tasks":[...]}
 Browser: op.done() renders task steps in modal
 
 Config-file writes (e.g. SMB shares, user creation) take the same shape
-but execute via ansible-playbook with the ndjson callback.
+but execute via ansible-playbook with the ndjson callback. The exit code
+decides success; a failed step under ignore_errors is reported as "ignored"
+(#273). ansible-playbook runs in its own process group, so a timeout stops
+its module children too, and an oversized output line is skipped rather
+than stalling the pipe (#277).
 ```
 
 Playbook values never travel on the command line. The runner writes them to a

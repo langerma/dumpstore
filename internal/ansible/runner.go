@@ -5,13 +5,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -38,7 +41,7 @@ type TaskResult struct {
 // TaskStep is a human-readable summary of one task, suitable for the API response.
 type TaskStep struct {
 	Name   string `json:"name"`
-	Status string `json:"status"` // "ok", "changed", "failed", "skipped"
+	Status string `json:"status"` // "ok", "changed", "failed", "ignored" (failed under ignore_errors), "skipped"
 	Msg    string `json:"msg,omitempty"`
 }
 
@@ -59,6 +62,14 @@ type PlaybookOutput struct {
 func (o *PlaybookOutput) Steps() []TaskStep {
 	return o.steps
 }
+
+// maxLineBytes caps one ndjson line. The callback truncates msg/stdout well
+// below it; a longer line is skipped, never allowed to stall the run (#277).
+const maxLineBytes = 4 * 1024 * 1024
+
+// killGrace is how long a timed-out playbook's process group gets between
+// SIGTERM and SIGKILL. A variable for tests.
+var killGrace = 10 * time.Second
 
 // Runner executes Ansible playbooks.
 type Runner struct {
@@ -139,6 +150,14 @@ func (r *Runner) runCore(ctx context.Context, playbook string, extraVars map[str
 		"ANSIBLE_STDOUT_CALLBACK=ndjson",
 		"ANSIBLE_FORCE_COLOR=false",
 	)
+	// Own process group (#277): with ansible_connection=local every module
+	// runs as a forked child. On timeout the whole group gets SIGTERM, and
+	// after killGrace Go kills ansible-playbook itself; whatever is left in
+	// the group then is swept below, so no module keeps mutating the system
+	// unowned after the API reported the timeout.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.WaitDelay = killGrace
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -155,14 +174,10 @@ func (r *Runner) runCore(ctx context.Context, playbook string, extraVars map[str
 
 	var steps []TaskStep
 	var lastTaskName string
-	scanner := bufio.NewScanner(stdout)
-	// Cap per-line buffer at 4 MB to prevent unbounded memory growth on runaway output.
-	const maxLineBytes = 4 * 1024 * 1024
-	scanner.Buffer(make([]byte, 64*1024), maxLineBytes)
-	for scanner.Scan() {
+	skipped, readErr := readLines(stdout, maxLineBytes, func(b []byte) {
 		var line ndjsonLine
-		if err := json.Unmarshal(scanner.Bytes(), &line); err != nil {
-			continue // skip non-JSON lines (deprecation warnings etc.)
+		if err := json.Unmarshal(b, &line); err != nil {
+			return // skip non-JSON lines (deprecation warnings etc.)
 		}
 		step := TaskStep{Name: line.Task, Status: line.Status, Msg: line.Msg}
 		steps = append(steps, step)
@@ -170,12 +185,25 @@ func (r *Runner) runCore(ctx context.Context, playbook string, extraVars map[str
 		if onStep != nil {
 			onStep(step)
 		}
+	})
+	if skipped > 0 {
+		slog.Warn("ansible-playbook output line over the size cap skipped", "playbook", playbook, "lines", skipped, "cap_bytes", maxLineBytes)
+	}
+	if readErr != nil {
+		// Keep the child from blocking on a full pipe; Wait (or the
+		// timeout) then settles the run.
+		slog.Error("ansible-playbook output unreadable", "playbook", playbook, "err", readErr)
+		_, _ = io.Copy(io.Discard, stdout)
 	}
 
 	runErr := cmd.Wait()
 	elapsed := time.Since(start)
 
 	if ctx.Err() == context.DeadlineExceeded {
+		// ansible-playbook is reaped. Anything still in its group is an
+		// orphaned module; while the group has members its ID can't have
+		// been reused, so this can only reach our own leftovers (#277).
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		slog.Error("ansible-playbook timed out", "playbook", playbook, "timeout", r.Timeout)
 		recordRun(playbookLabel, elapsed, true)
 		return nil, fmt.Errorf("ansible-playbook %s: timed out after %s", playbook, r.Timeout)
@@ -183,16 +211,21 @@ func (r *Runner) runCore(ctx context.Context, playbook string, extraVars map[str
 
 	out = &PlaybookOutput{steps: steps}
 
-	// Scan for task-level failures — authoritative failure signal.
-	for _, s := range steps {
-		if s.Status == "failed" || s.Status == "unreachable" {
-			slog.Error("ansible-playbook task failed", "playbook", playbook, "duration_ms", elapsed.Milliseconds(), "task", s.Name)
-			recordRun(playbookLabel, elapsed, true)
-			return out, fmt.Errorf("task %q failed: %s", s.Name, s.Msg)
+	// The exit code decides (#273): ansible-playbook exits 0 when every
+	// failed task was tolerated (ignore_errors, or a rescue block that
+	// recovered), so a "failed" step alone doesn't fail the operation.
+	// On a non-zero exit the first failed step explains why.
+	if runErr != nil {
+		for _, s := range steps {
+			if s.Status == "failed" || s.Status == "unreachable" {
+				slog.Error("ansible-playbook task failed", "playbook", playbook, "duration_ms", elapsed.Milliseconds(), "task", s.Name)
+				recordRun(playbookLabel, elapsed, true)
+				return out, fmt.Errorf("task %q failed: %s", s.Name, s.Msg)
+			}
 		}
 	}
 
-	// Fallback: non-zero exit but no task-level failure detected.
+	// Non-zero exit without a failed step (e.g. a syntax error).
 	if runErr != nil {
 		slog.Error("ansible-playbook exited non-zero", "playbook", playbook, "duration_ms", elapsed.Milliseconds(), "err", runErr, "stderr", stderr.String())
 		recordRun(playbookLabel, elapsed, true)
@@ -205,6 +238,41 @@ func (r *Runner) runCore(ctx context.Context, playbook string, extraVars map[str
 	slog.Info("ansible-playbook done", "playbook", playbook, "duration_ms", elapsed.Milliseconds())
 	recordRun(playbookLabel, elapsed, false)
 	return out, nil
+}
+
+// readLines calls fn for each newline-terminated line of r (without the line
+// ending). A line longer than max is skipped and counted instead of ending
+// the read: bufio.Scanner stops at ErrTooLong, after which nothing drained
+// the pipe, ansible-playbook blocked on its next write and a healthy run was
+// only released by the timeout (#277). io.EOF is not an error.
+func readLines(r io.Reader, max int, fn func([]byte)) (skipped int, err error) {
+	br := bufio.NewReaderSize(r, 64*1024)
+	var line []byte
+	tooLong := false
+	for {
+		chunk, err := br.ReadSlice('\n')
+		if !tooLong && len(line)+len(chunk) > max {
+			tooLong, line = true, line[:0]
+		}
+		if !tooLong {
+			line = append(line, chunk...)
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue // same line, more to come
+		}
+		if tooLong {
+			skipped++
+		} else if l := bytes.TrimRight(line, "\r\n"); len(l) > 0 {
+			fn(l)
+		}
+		line, tooLong = line[:0], false
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return skipped, nil
+			}
+			return skipped, err
+		}
+	}
 }
 
 // RunAndGetStdout runs a playbook and returns the stdout of the named task.

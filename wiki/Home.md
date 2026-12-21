@@ -63,7 +63,7 @@ The installer prompts for the admin password, and the service listens on `http:/
 
 dumpstore has built-in session-based authentication (argon2id). If no password is configured the service binds to `127.0.0.1` only. It runs as root (required for ZFS) — see [SECURITY.md](https://github.com/langerma/dumpstore/blob/main/SECURITY.md) for TLS and the recommended deployment topology.
 
-Values handed to the Ansible playbooks (passwords included) travel in a root-only temporary file, not on the command line, and are marked `!unsafe` so Ansible never evaluates them as templates (#214). Linux iSCSI CHAP credentials additionally travel through `targetcli`'s stdin, so no secret appears in any process's arguments (#218), and every task that handles a secret runs with `no_log`, so it never reaches the op-log, the live event stream or the journal (#272).
+A playbook run succeeds or fails by `ansible-playbook`'s exit code (a tolerated `ignore_errors` failure shows as *ignored*, not as the error), and a timeout stops the whole process group, module children included (#273, #277). Values handed to the Ansible playbooks (passwords included) travel in a root-only temporary file, not on the command line, and are marked `!unsafe` so Ansible never evaluates them as templates (#214). Linux iSCSI CHAP credentials additionally travel through `targetcli`'s stdin, so no secret appears in any process's arguments (#218), and every task that handles a secret runs with `no_log`, so it never reaches the op-log, the live event stream or the journal (#272).
 
 ## Contributing
 

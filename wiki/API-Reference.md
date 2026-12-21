@@ -709,6 +709,8 @@ Every write request (`POST`, `PUT`, `PATCH`, `DELETE` under `/api/`) is tracked 
 
 Live steps of the operation are published on the `ansible.progress` SSE topic as `{"op":"<id>","seq":N,"name":…,"status":…,"msg":…}` with `seq` counting 1, 2, 3, … per operation. A gap in `seq` means events were missed (SSE reconnect, slow subscriber); fetch them with `?after=`.
 
+Step `status` is one of `ok`, `changed`, `failed`, `ignored`, `skipped` (`unreachable` can't occur, all playbooks run locally). `ignored` is a task that failed under `ignore_errors: true`; it doesn't fail the operation (#273). A playbook run fails only when `ansible-playbook` exits non-zero, and its first `failed` step then supplies the error message. `msg` is capped at 64 KiB per step. A playbook that runs past its timeout (5 min) is stopped as a whole: its process group gets SIGTERM, SIGKILL after 10 s, so no module keeps running unowned (#277).
+
 ### GET /api/v1/operations/{id}
 
 ```json

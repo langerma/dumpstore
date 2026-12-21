@@ -17,12 +17,30 @@ class CallbackModule(CallbackBase):
     CALLBACK_NAME = 'ndjson'
     CALLBACK_NEEDS_ENABLED = False
 
+    # Per-field cap: the op-log needs the gist, and dumpstore's reader skips
+    # any line over 4 MB (#277). A verbose task (a large slurp, a long
+    # command output) must not come close.
+    MAX_FIELD = 64 * 1024
+
+    @classmethod
+    def _text(cls, value):
+        # Modules may return a list or dict as msg (e.g. a list fail_msg);
+        # emitted verbatim it didn't decode as a string and the whole step
+        # was dropped (#282).
+        if value is None:
+            return ''
+        if not isinstance(value, str):
+            value = json.dumps(value) if isinstance(value, (list, dict)) else str(value)
+        if len(value) > cls.MAX_FIELD:
+            value = value[:cls.MAX_FIELD] + ' …[truncated]'
+        return value
+
     def _emit(self, task_name, status, result_dict):
-        msg = result_dict.get('msg', '')
-        stdout = result_dict.get('stdout', '')
-        if not msg and status in ('failed', 'unreachable'):
-            parts = [result_dict.get('stderr', ''), stdout]
-            msg = ' '.join(p for p in parts if p).strip()
+        msg = self._text(result_dict.get('msg'))
+        stdout = self._text(result_dict.get('stdout'))
+        if not msg and status in ('failed', 'ignored', 'unreachable'):
+            parts = [self._text(result_dict.get('stderr')), stdout]
+            msg = self._text(' '.join(p for p in parts if p).strip())
         sys.stdout.write(json.dumps({'task': task_name, 'status': status, 'msg': msg, 'stdout': stdout}) + '\n')
         sys.stdout.flush()
 
@@ -31,7 +49,10 @@ class CallbackModule(CallbackBase):
         self._emit(result.task_name, status, result._result)
 
     def v2_runner_on_failed(self, result, ignore_errors=False):
-        self._emit(result.task_name, 'failed', result._result)
+        # A failure the play tolerates (ignore_errors: true) is not a failed
+        # operation (#273): report it as "ignored" so the op-log doesn't show
+        # it as the reason a successful run failed.
+        self._emit(result.task_name, 'ignored' if ignore_errors else 'failed', result._result)
 
     def v2_runner_on_skipped(self, result):
         self._emit(result.task_name, 'skipped', result._result)
