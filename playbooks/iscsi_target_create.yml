@@ -141,6 +141,9 @@
           cd /iscsi/{{ iqn }}/tpg1/
           set auth userid={{ chap_user }} password={{ chap_password }}
         stdin_add_newline: false
+      # The task result (module args incl. stdin, stdout, error text) feeds the
+      # op-log, SSE, the operations registry and journald (#272).
+      no_log: true
       changed_when: true
       when: auth_mode == "chap"
 
@@ -152,6 +155,8 @@
       ansible.builtin.slurp:
         src: /etc/rtslib-fb-target/saveconfig.json
       register: _saveconfig
+      # saveconfig.json holds the CHAP secrets of every target (#272).
+      no_log: true
       when: auth_mode == "chap"
 
     - name: Verify CHAP credentials were applied
