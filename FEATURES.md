@@ -88,9 +88,33 @@
 
 | Bug                                                                                         | Priority | Issue                                                   | Notes                                                                                                   |
 |---------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
+| User edit without `user_groups` strips all supplementary groups | High | [#267](https://github.com/langerma/dumpstore/issues/267) | `user_modify.yml` passes `groups: ""` with `append: false`; needs the `omit` guard `user_create.yml` already has |
+| Pipeline job cancel fails once the producer child has exited | High | [#268](https://github.com/langerma/dumpstore/issues/268) | Cancel resolves the pgid via `Getpgid` on the reaped leader (ESRCH); signal the recorded pgid like `Shutdown` (#265) |
+| Auth allowlist bypassed with percent-encoded paths | High | [#269](https://github.com/langerma/dumpstore/issues/269) | `/metrics/..%2fapp.js` serves `static/` without a session; API stays unreachable. Reject non-canonical paths |
+| iSCSI CHAP stdin task lacks `no_log` | High | [#272](https://github.com/langerma/dumpstore/issues/272) | Secret can reach op-log, SSE and journald; also the saveconfig read-back. Follow-up to #218 |
+| `auth.Config` read without a lock while password/username change | Medium | [#270](https://github.com/langerma/dumpstore/issues/270) | Data race between `internal/api` writers and `internal/auth` readers; move the lock into `auth.Config` |
+| Password change keeps sessions; username change needs no password | Medium | [#271](https://github.com/langerma/dumpstore/issues/271) | Stolen cookie survives a password rotation; a session alone can rename the admin |
+| `ignore_errors` tasks reported as fatal failures | Medium | [#273](https://github.com/langerma/dumpstore/issues/273) | Runner treats any `failed` step as fatal even at rc=0; affects iSCSI target create/delete |
+| Job record persistence shares one temp path | Medium | [#274](https://github.com/langerma/dumpstore/issues/274) | Concurrent writers can interleave and corrupt a record; job history silently lost on load |
+| Replication leaves tombstone snapshots on two failure paths | Medium | [#275](https://github.com/langerma/dumpstore/issues/275) | `findLastCommon` and dispatch failures keep the run snapshot; an unreachable target accumulates one per fire |
+| Replication/autosnap exec helpers have no timeout | Medium | [#276](https://github.com/langerma/dumpstore/issues/276) | A hung `zfs`/`ssh` pins the task forever (`ErrRunInProgress` on every later fire) |
+| Ansible runner ignores scanner errors, orphans module children on timeout | Medium | [#277](https://github.com/langerma/dumpstore/issues/277) | One >4 MB ndjson line stalls the run until timeout; no process group, so timeout kills only the direct child |
+| Three post-write refreshes bypass `refetch()` | Medium | [#278](https://github.com/langerma/dumpstore/issues/278) | Transient GET failure blanks Time Machine shares / Samba users; `autoSnapshot` mutated without `storeSet` |
+| No CSRF protection beyond `SameSite=Strict` | Medium | [#219](https://github.com/langerma/dumpstore/issues/219) | No Origin or Content-Type check on writes |
+| Scrub schedules ineffective on Debian/Ubuntu, "all pools" after removal on FreeBSD | Medium | [#223](https://github.com/langerma/dumpstore/issues/223) | Also patches shared OS files (ownership violation) |
+| Autosnap retention untested, upstream `true` values ignored after takeover | Medium | [#224](https://github.com/langerma/dumpstore/issues/224) | Fragile property read |
+| `dumpstore.conf` patched by three playbooks plus Go without a lock | Medium | [#227](https://github.com/langerma/dumpstore/issues/227) | ACME settings not persisted |
+| `smb.conf` deployed without `testparm` or rollback | Medium | [#229](https://github.com/langerma/dumpstore/issues/229) | Plus move-home shell step; FreeBSD starts disabled services |
+| Linux iSCSI: no rollback, CHAP likely broken, backstore name collisions | Medium | [#230](https://github.com/langerma/dumpstore/issues/230) | Fedora saveconfig path |
 | Let's Encrypt certificates cannot be renewed from dumpstore | Medium | [#190](https://github.com/langerma/dumpstore/issues/190) | ACME settings not persisted; TLS-ALPN-01 needs port 443; no timer; cert loaded once |
-
 | Same-host proxy: `trusted_proxies: ["127.0.0.1/32"]` trusts every local user's `X-Remote-User` | Medium | [#212](https://github.com/langerma/dumpstore/issues/212) | Any local process can impersonate the admin; fixed by socket-scoped trust in #212. Until then: proxy on another host, or no shared shell access |
+| Security hardening batch (Dec 2026 review) | Medium | [#280](https://github.com/langerma/dumpstore/issues/280) | Proxy-aware rate limit and Secure cookie, server timeouts, redirect Host, `/metrics` exposure, body size limit, SSE topic leak, `esc()` quotes, clone 404 |
+| `make dev` ansible stub emits a format the runner can't parse | Low | [#279](https://github.com/langerma/dumpstore/issues/279) | Blank op-log steps in dev mode; stale comment in `dev/bin/ansible-playbook` |
+| Jobs/replication robustness batch (Dec 2026 review) | Low | [#281](https://github.com/langerma/dumpstore/issues/281) | Shutdown SIGTERM guard, deleted-job resurrection, operations retention off-by-one, interrupted run record, `AppendRun` rollback |
+| Playbook & runner polish batch (Dec 2026 review) | Low | [#282](https://github.com/langerma/dumpstore/issues/282) | Non-string `msg`, tautological `changed_when`, `gather_facts: true`, `smb_init.yml` assert, dead `RunAndGetStdout` |
+| Frontend polish batch (Dec 2026 review) | Low | [#285](https://github.com/langerma/dumpstore/issues/285) | Undeclared `jobs` state key, scrub-mode vocabulary, classes without CSS, logout error handling, drawer "Owner" row, stale shell option |
+| Session and login hardening | Low | [#220](https://github.com/langerma/dumpstore/issues/220) | Username pre-filled on login page, chown/setfacl follow a symlink at an unmounted mountpoint (other items overlap #271/#280) |
+| Smaller backend defects (Nov 2026 audit) | Low | [#236](https://github.com/langerma/dumpstore/issues/236) | Blockdev in-use matching, SMART defaults and `-d` type, stale comments (scanner item overlaps #277) |
 
 ---
 
@@ -105,6 +129,10 @@ Every row carries a **Scope** verdict from the [manage-vs-integrate boundary](AG
 | ZFS native encryption              | Low      | manage | [#20](https://github.com/langerma/dumpstore/issues/20) | Load/unload keys, keystatus display |
 | OTEL ZFS read-path spans           | Low      | integrate | [#167](https://github.com/langerma/dumpstore/issues/167) | Child spans for `internal/zfs` read commands; needs ctx threaded through read helpers. Split out of #49 |
 | Special / dedup vdevs              | Medium   | manage | [#180](https://github.com/langerma/dumpstore/issues/180) | Add special (metadata/small blocks) and dedup vdevs via Expand (mirrored by default, type-to-confirm); Replace/Offline/Online for their disks; `special_small_blocks` in the dataset drawer |
+| CI gaps                            | Medium   | internal | [#283](https://github.com/langerma/dumpstore/issues/283) | Pinned gofmt gate, `DUMPSTORE_REQUIRE_TOOLS` for disk-count/autosnap skips, scratch-disk provisioning check, tests for `internal/smart` |
+| Test coverage gaps                 | Medium   | internal | [#235](https://github.com/langerma/dumpstore/issues/235) | Data-destroying logic, untested write routes, pool-safety negative test, argv validators, tests that can't fail, timing-based tests |
+| Documentation drift                | Low      | internal | [#284](https://github.com/langerma/dumpstore/issues/284) | SECURITY.md CHAP paragraph (pre-#218), AGENTS.md `make ci` claim, CONTRIBUTING.md `run-integration` label |
+| Write-path and ownership refactor  | Low      | internal | [#228](https://github.com/langerma/dumpstore/issues/228) | Dataset destroy/rename via Ansible, private exec helpers, takeover drift from AGENTS.md |
 
 ---
 
