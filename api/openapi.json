@@ -1398,7 +1398,7 @@
             "type": "boolean"
           },
           "user_groups": {
-            "description": "Comma-separated supplementary groups",
+            "description": "Comma-separated supplementary groups; replaces the current set. Omit to leave them unchanged; an empty string removes them all",
             "type": "string"
           }
         },

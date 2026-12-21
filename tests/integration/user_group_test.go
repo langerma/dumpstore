@@ -103,6 +103,19 @@ func TestUserLifecycle(t *testing.T) {
 		t.Errorf("user not in %s after modify: %q", extra, out)
 	}
 
+	// Omitting user_groups leaves the supplementary groups alone (#267):
+	// a shell-only change used to run `usermod -G ''` and drop them all.
+	assertTasks(t, apiOK(t, "PUT", v1("/users/%s", name), map[string]string{"shell": "/bin/sh"}))
+	if out := vmExec(t, "id -nG "+name); !strings.Contains(out, extra) {
+		t.Errorf("shell-only modify dropped supplementary group %s: %q", extra, out)
+	}
+	// An explicit empty user_groups still clears them: the edit dialog
+	// relies on this to remove a user's last supplementary group.
+	assertTasks(t, apiOK(t, "PUT", v1("/users/%s", name), map[string]string{"user_groups": ""}))
+	if out := vmExec(t, "id -nG "+name); strings.Contains(out, extra) {
+		t.Errorf("user still in %s after user_groups=\"\": %q", extra, out)
+	}
+
 	assertTasks(t, apiOK(t, "DELETE", v1("/users/%s", name), nil))
 	if _, ok := userByName(t, name); ok {
 		t.Fatalf("user still present after delete")
