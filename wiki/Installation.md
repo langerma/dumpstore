@@ -169,7 +169,7 @@ If the config file is missing or has no `password_hash`, the service starts but 
 | `password_hash` | — | argon2id hash; set via `--set-password` (bcrypt hashes from before v0.1.13 are rejected — reset them) |
 | `session_ttl` | `24h` | How long a session cookie stays valid |
 | `trusted_proxies` | `[]` | CIDRs from which `X-Remote-User` header is trusted |
-| `unprotected_paths` | `["/metrics"]` | Paths that bypass auth (prefix match) |
+| `unprotected_paths` | `["/metrics"]` | Paths that bypass auth (prefix match; requests with `.`/`..` segments, even percent-encoded, are refused) |
 | `tls_enabled` | `false` | Set to `true` by every TLS action in the UI; informational only — HTTPS starts only with `--tls` (see [TLS / HTTPS](#tls--https)) |
 | `tls_cert_path` / `tls_key_path` | — | PEM certificate and key served with `--tls` |
 | `acme_enabled` / `acme_email` / `acme_domain` | — | Read at startup, but currently **not written** by *Let's Encrypt (ACME)* — the UI keeps them in memory only, so *Renew (ACME)* stops working after a restart |

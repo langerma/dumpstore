@@ -35,6 +35,8 @@ All routes except `/login`, `/auth/*`, `/images/*` and the paths in `unprotected
 
 Unauthenticated requests to `/api/*` (or with `Accept: application/json`) get `401 {"error":"unauthorized"}`; anything else is redirected (`302`) to `/login`.
 
+A path with a `.` or `..` segment after percent-decoding (e.g. `/metrics/..%2fapp.js`) is refused with `400 {"error":"invalid request path"}` before any of this, with or without a session, so no allowlisted prefix can be used to reach another route (#269). Dots inside a name (`tank%2Fmy.data`) are not segments and pass.
+
 If no password is configured, dumpstore binds to `127.0.0.1:8080` only, and no login can succeed until one is set with `dumpstore --set-password`.
 
 Sessions are kept in memory: all sessions are lost on restart. Expiry is fixed at login time + `session_ttl` (default `24h`), not extended by activity.

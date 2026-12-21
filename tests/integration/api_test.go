@@ -26,6 +26,19 @@ func TestAuth(t *testing.T) {
 		t.Fatalf("unauthenticated GET /api/v1/pools: got %d, want 401", resp.StatusCode)
 	}
 
+	// Encoded dot segments under an allowlisted prefix must not reach the
+	// file server without a session (#269): they used to serve static/.
+	for _, p := range []string{"/metrics/..%2fapp.js", "/images/..%2f..%2fapp.js", "/metrics/%2e%2e/index.html"} {
+		resp, err := http.Get(baseURL + p)
+		if err != nil {
+			t.Fatalf("GET %s: %v", p, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("unauthenticated GET %s: got %d, want 400", p, resp.StatusCode)
+		}
+	}
+
 	if resp := postLogin(t, adminUser, "definitely-wrong-password"); resp.StatusCode != http.StatusFound ||
 		!strings.HasPrefix(resp.Header.Get("Location"), "/login?error=") {
 		t.Fatalf("bad-password login: got %d -> %q, want 302 -> /login?error=...",

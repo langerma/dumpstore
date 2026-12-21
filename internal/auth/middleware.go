@@ -34,6 +34,20 @@ func NewMiddleware(cfg *Config, store *SessionStore) *Middleware {
 // to next.
 func (m *Middleware) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 0. Refuse "." and ".." segments in the decoded path (#269). Browsers
+		// and HTTP clients resolve literal dot segments before sending, so only
+		// crafted requests carry them, typically percent-encoded
+		// ("/metrics/..%2fapp.js"). The allowlist below matches the decoded
+		// path, which still starts with "/metrics/", while the mux routes on
+		// the escaped path to the file server, which resolves the dots and
+		// would serve static/ without a session.
+		if hasDotSegment(r.URL.Path) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid request path"})
+			return
+		}
+
 		// 1. Unprotected paths — let through immediately.
 		for _, p := range m.cfg.UnprotectedPaths {
 			if r.URL.Path == p || strings.HasPrefix(r.URL.Path, p+"/") {
@@ -65,6 +79,17 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 		}
 		http.Redirect(w, r, "/login", http.StatusFound)
 	})
+}
+
+// hasDotSegment reports whether p has a "." or ".." path segment. Dots inside
+// a segment ("my.data", "..data") are not segments and pass.
+func hasDotSegment(p string) bool {
+	for seg := range strings.SplitSeq(p, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // Identity returns the authenticated user of r: the X-Remote-User header
