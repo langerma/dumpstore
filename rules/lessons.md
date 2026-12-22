@@ -137,6 +137,8 @@ A quick `grep -n '<id>' static/index.html` and `grep -n 'function <cb>' static/a
 2. On FreeBSD, don't trust rc.d's exit code or `onestatus`: check the output for "Cannot '…'", and use `pgrep` to ask whether a daemon runs.
 3. Surface a command's own message with a separate `fail` task: with `failed_when`, ansible-core reports only "failed_when evaluated to True".
 4. A newly installed package's state counts too: #230's CHAP login test read the open-iscsi initiator name, which the long-lived VM had and CI's fresh install doesn't (Ubuntu ships `GenerateName=yes`). Tests set the state they need (and restore it) instead of reading what the VM happens to have.
+5. A failure seen only on the long-running VM is reproduced on a **freshly provisioned** one (`make vm-linux-destroy vm-linux-start`) before anything is concluded — a reboot is not the same. #306 (smbd untracked after disable → enable) needed a systemd that had run since samba was installed; after a reboot it vanished, I closed it as "not reproducible", and CI's fresh VM proved it real. A reboot can hide a bug as easily as clear a corrupted state.
+6. A test change runs on **both** VMs before it is pushed, from the state CI starts in. #309's "still running after enable" assertion only ran on Linux; on FreeBSD it exposed that the running state came from rc.d's unreliable `status` exit code, and that a fresh FreeBSD VM has Samba neither enabled nor running.
 
 ## 14. Hardware-facing tool behaviour needs real output, not the man page and a stub
 
