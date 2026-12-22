@@ -96,6 +96,23 @@ func newTestRunner(t *testing.T) (*Runner, *Store, Task, *stubJobs) {
 	return r, store, tk, j
 }
 
+// runCtx returns the context a test dispatches runs with. Its cleanup
+// cancels it (as shutdown does) and waits for the runs to record their
+// outcome, so no store write outlives the test's temp dir. Call it after
+// fakeZFS: cleanups run in reverse, so this one goes first and settling
+// runs still see the fake zfs.
+func runCtx(t *testing.T, r *Runner) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		cancel()
+		if !r.Wait(5 * time.Second) {
+			t.Error("dispatched runs did not settle")
+		}
+	})
+	return ctx
+}
+
 // waitRuns waits until the task has recorded at least n runs.
 func waitRuns(t *testing.T, store *Store, taskID string, n int) []RunRecord {
 	t.Helper()
@@ -120,8 +137,7 @@ func waitRuns(t *testing.T, store *Store, taskID string, n int) []RunRecord {
 func TestRunOnceRefusesOverlappingRun(t *testing.T) {
 	r, _, tk, _ := newTestRunner(t)
 	fakeZFS(t, nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := runCtx(t, r)
 
 	if _, _, err := r.RunOnce(ctx, tk.ID); err != nil {
 		t.Fatalf("first run: %v", err)
@@ -138,8 +154,7 @@ func TestRunOnceRefusesOverlappingRun(t *testing.T) {
 func TestAfterJobReleasesHoldWhenRecordVanishes(t *testing.T) {
 	r, store, tk, j := newTestRunner(t)
 	cmds := fakeZFS(t, nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := runCtx(t, r)
 
 	snap, jobID, err := r.RunOnce(ctx, tk.ID)
 	if err != nil {
@@ -176,8 +191,7 @@ func TestAfterJobSuccessSettles(t *testing.T) {
 		"tank/backup@dumpstore-repl-2026-11-02_00-00-00",
 		"tank/backup@dumpstore-repl-2026-11-03_00-00-00",
 	})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := runCtx(t, r)
 
 	snap, jobID, err := r.RunOnce(ctx, tk.ID)
 	if err != nil {
@@ -287,8 +301,7 @@ func TestSettleDiscardsSnapshotOfFailedTransfer(t *testing.T) {
 		t.Run(string(status), func(t *testing.T) {
 			r, store, tk, j := newTestRunner(t)
 			cmds := fakeZFS(t, nil)
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
+			ctx := runCtx(t, r)
 
 			snap, jobID, err := r.RunOnce(ctx, tk.ID)
 			if err != nil {
@@ -311,6 +324,7 @@ func TestAfterJobRecordsInterruptedOnShutdown(t *testing.T) {
 	r, store, tk, _ := newTestRunner(t)
 	cmds := fakeZFS(t, nil)
 	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() { cancel(); r.Wait(5 * time.Second) })
 
 	if _, _, err := r.RunOnce(ctx, tk.ID); err != nil {
 		t.Fatal(err)

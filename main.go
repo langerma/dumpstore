@@ -262,6 +262,10 @@ func main() {
 	// this is the portable guarantee.
 	sched.Stop()
 	jobMgr.Shutdown(jobs.ShutdownGracePeriod)
+	// Replication records the runs the shutdown interrupted (#281).
+	if !replRunner.Wait(5 * time.Second) {
+		slog.Warn("replication: not every run recorded its outcome before exit")
+	}
 }
 
 // newServer returns an http.Server with connection timeouts (#280). Without
