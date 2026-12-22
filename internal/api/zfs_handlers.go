@@ -87,6 +87,9 @@ func (h *Handler) setDatasetProps(ctx context.Context, in struct {
 		if sizeProps[prop] && val != "" && !validZFSSize(val) {
 			return DatasetResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid value for %s: must be a positive size value (e.g. 10G) or 'none'", prop))
 		}
+		if prop == "special_small_blocks" && val != "" && !reSmallBlocks.MatchString(val) {
+			return DatasetResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid value for special_small_blocks: 0 or a size such as 4K, 64K"))
+		}
 		vars[prop] = val
 	}
 	if len(vars) == 1 {

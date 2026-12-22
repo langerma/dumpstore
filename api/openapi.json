@@ -138,26 +138,6 @@
         ],
         "type": "object"
       },
-      "AddLogRequest": {
-        "properties": {
-          "devices": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "mirror": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "devices"
-        ],
-        "type": "object"
-      },
       "AddSambaUserRequest": {
         "properties": {
           "password": {
@@ -378,6 +358,26 @@
         ],
         "type": "object"
       },
+      "ClassVdev": {
+        "properties": {
+          "devices": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "mirror": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "devices"
+        ],
+        "type": "object"
+      },
       "CloneSnapshotRequest": {
         "properties": {
           "target": {
@@ -569,9 +569,24 @@
             "description": "9–16; empty for the zpool default",
             "type": "string"
           },
+          "cache": {
+            "description": "Optional cache (L2ARC) devices",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "compression": {
             "description": "Root dataset compression; empty for the default",
             "type": "string"
+          },
+          "dedup": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ClassVdev"
+              }
+            ],
+            "description": "Optional dedup-table vdev"
           },
           "devices": {
             "items": {
@@ -582,8 +597,31 @@
               "null"
             ]
           },
+          "log": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ClassVdev"
+              }
+            ],
+            "description": "Optional log (SLOG) vdev"
+          },
           "name": {
             "type": "string"
+          },
+          "spare": {
+            "description": "Optional hot spares",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "special": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ClassVdev"
+              }
+            ],
+            "description": "Optional special (metadata / small blocks) vdev"
           },
           "vdev_type": {
             "enum": [
@@ -5965,6 +6003,85 @@
         "x-forge-method-name": "addCache"
       }
     },
+    "/api/v1/pools/{pool}/dedup": {
+      "post": {
+        "operationId": "poolsDevicesAddDedup",
+        "parameters": [
+          {
+            "description": "Pool name",
+            "in": "path",
+            "name": "pool",
+            "required": true,
+            "schema": {
+              "description": "Pool name",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OperationID"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClassVdev"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolResult"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-Operation-ID": {
+                "description": "ID of this operation.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Add a dedup-table vdev",
+        "tags": [
+          "pools"
+        ],
+        "x-fern-sdk-group-name": "pools.devices",
+        "x-fern-sdk-method-name": "addDedup",
+        "x-forge-group-name": "pools.devices",
+        "x-forge-method-name": "addDedup"
+      }
+    },
     "/api/v1/pools/{pool}/devices/{device}": {
       "delete": {
         "operationId": "poolsDevicesRemove",
@@ -6358,7 +6475,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AddLogRequest"
+                "$ref": "#/components/schemas/ClassVdev"
               }
             }
           },
@@ -6764,6 +6881,85 @@
         "x-fern-sdk-method-name": "addSpare",
         "x-forge-group-name": "pools.devices",
         "x-forge-method-name": "addSpare"
+      }
+    },
+    "/api/v1/pools/{pool}/special": {
+      "post": {
+        "operationId": "poolsDevicesAddSpecial",
+        "parameters": [
+          {
+            "description": "Pool name",
+            "in": "path",
+            "name": "pool",
+            "required": true,
+            "schema": {
+              "description": "Pool name",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OperationID"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClassVdev"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolResult"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-Operation-ID": {
+                "description": "ID of this operation.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Add a special (metadata / small blocks) vdev",
+        "tags": [
+          "pools"
+        ],
+        "x-fern-sdk-group-name": "pools.devices",
+        "x-fern-sdk-method-name": "addSpecial",
+        "x-forge-group-name": "pools.devices",
+        "x-forge-method-name": "addSpecial"
       }
     },
     "/api/v1/pools/{pool}/vdevs": {

@@ -204,6 +204,8 @@ func (h *Handler) RegisterRoutes(reg *apispec.Registry) {
 	handle(reg, route("POST /api/v1/pools/{pool}/vdevs", "pools.vdevs.add", "Add a data vdev", fails(http.StatusBadRequest)), h.addDataVdev)
 	handle(reg, route("POST /api/v1/pools/{pool}/cache", "pools.devices.addCache", "Add cache (L2ARC) devices", fails(http.StatusBadRequest)), h.addCacheDevice)
 	handle(reg, route("POST /api/v1/pools/{pool}/log", "pools.devices.addLog", "Add a log (SLOG) vdev", fails(http.StatusBadRequest)), h.addLogDevice)
+	handle(reg, route("POST /api/v1/pools/{pool}/special", "pools.devices.addSpecial", "Add a special (metadata / small blocks) vdev", fails(http.StatusBadRequest)), h.addSpecialVdev)
+	handle(reg, route("POST /api/v1/pools/{pool}/dedup", "pools.devices.addDedup", "Add a dedup-table vdev", fails(http.StatusBadRequest)), h.addDedupVdev)
 	handle(reg, route("POST /api/v1/pools/{pool}/spare", "pools.devices.addSpare", "Add hot spares", fails(http.StatusBadRequest)), h.addSpareDevice)
 	handle(reg, route("DELETE /api/v1/pools/{pool}/devices/{device}", "pools.devices.remove", "Remove a device from a pool", fails(http.StatusBadRequest)), h.removePoolDevice)
 	handle(reg, route("POST /api/v1/pools/{pool}/devices/{device}/replace", "pools.devices.replace", "Replace a device", fails(http.StatusBadRequest)), h.replaceDevice)

@@ -269,6 +269,7 @@ type pool struct {
 type vdevEntry struct {
 	Name  string `json:"name"`
 	State string `json:"state"`
+	Depth int    `json:"depth"`
 }
 
 type poolDetail struct {

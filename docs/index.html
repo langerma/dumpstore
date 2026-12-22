@@ -491,14 +491,14 @@
           <span class="pool-name">pool lifecycle</span>
           <span class="health-badge badge-green">create</span>
         </div>
-        <p>Create pools with a structured topology picker (mirror, raidz1-3, draid) and unused-device picker. Import exported pools (with force option). Export pools safely from the pool card.</p>
+        <p>Create pools with a structured topology picker (mirror, raidz1-3, draid) and a role per unused disk (data, special, dedup, log, cache, spare), so the whole layout is one <code>zpool create</code>. Import exported pools (with force option). Export pools safely from the pool card.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
           <span class="pool-name">pool expansion</span>
           <span class="health-badge badge-green">zpool add</span>
         </div>
-        <p>Add data vdevs (with irreversibility warning), L2ARC cache, SLOG log (optionally mirrored), and hot spares. Remove cache/log/spare devices from the vdev tree.</p>
+        <p>Add data vdevs (with irreversibility warning), special and dedup vdevs (mirrored by default, type-to-confirm), L2ARC cache, SLOG log (optionally mirrored), and hot spares. Remove cache/log/spare devices and special/dedup vdevs from the vdev tree. <code>special_small_blocks</code> is editable per dataset.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
@@ -793,13 +793,6 @@ sysrc dumpstore_env="OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4318"</pre>
           <span class="health-badge badge-blue"><a href="https://github.com/langerma/dumpstore/issues/142" style="color:inherit">#142</a></span>
         </div>
         <p>Native Linux packages with the systemd unit, playbooks, and static assets.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">special / dedup vdevs</span>
-          <span class="health-badge badge-blue"><a href="https://github.com/langerma/dumpstore/issues/180" style="color:inherit">#180</a></span>
-        </div>
-        <p>Add special and dedup vdevs (mirrored by default), manage their disks, edit <code>special_small_blocks</code>.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">

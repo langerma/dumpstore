@@ -4,6 +4,14 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Special and dedup vdevs** (#180) — dumpstore can now build and maintain the allocation-class vdevs it could only display:
+  - **Create Pool** gives every unused disk a role — data, special, dedup, log, cache or spare — and builds the whole layout in one `zpool create` (`POST /api/v1/pools` takes optional `special`, `dedup`, `log`, `cache`, `spare` groups; a disk in two groups is a `400`). Special and dedup are mirrored by default, with a pool-loss warning when unmirrored.
+  - **Expand…** adds special and dedup vdevs (`POST /api/v1/pools/{pool}/special` and `/dedup`, body `{devices, mirror}` like `/log`), behind type-to-confirm: they can't be removed again from pools with raidz data vdevs.
+  - **Vdev tree**: special and dedup disks get Replace / Offline / Online like data disks, and their vdev (`mirror-N`) gets Remove. zpool decides what is legal; a refused layout or removal shows zpool's reason in the op-log, since dumpstore never passes `-f`.
+  - **`special_small_blocks`** is editable in the dataset drawer. Its accepted values differ between OpenZFS versions, so `zfs set` validates it.
+
 ### Fixed
 
 - **Linux iSCSI CHAP secrets stay out of the process table** (#218) — creating a target with CHAP passed the secret as a `targetcli` argument (`set auth … password=<secret>`), readable by every local user via `ps` while the playbook ran. The credentials are now piped to `targetcli`'s stdin — ansible-core delivers module args and stdin over pipes, so no secret appears in any process's arguments — and the create playbook verifies the saved config afterwards, because stdin mode always exits 0: a silently failed `set auth` now fails the operation instead of leaving the target unauthenticated. CHAP usernames and secrets reject whitespace, which the line-based stdin protocol cannot carry (`400`). FreeBSD/ctld was unaffected — its secrets travel in the vars file and the owned `ctl.conf`.

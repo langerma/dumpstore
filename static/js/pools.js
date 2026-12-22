@@ -200,8 +200,9 @@ export function renderPools() {
     // Walk the flat vdev list tracking which zpool-status section we are in:
     // depth-0 rows are either the pool root (data section) or an auxiliary
     // section header (logs / cache / spares / special / dedup). Devices in
-    // auxiliary sections get a Remove action; data devices get
-    // Replace/Offline/Online.
+    // logs/cache/spares get a Remove action; data, special and dedup disks
+    // get Replace/Offline/Online. The top-level vdev of a special/dedup
+    // section (mirror-N, or the disk itself) also gets Remove (#180).
     let vdevSectionName = 'data';
     const vdevRows = (detail?.vdevs || [])
       .map(v => {
@@ -219,21 +220,19 @@ export function renderPools() {
           : '';
         // Grouping vdevs (mirror-0, raidz1-0, …) take no device actions.
         const isLeaf = !/^(mirror|raidz|draid|spare|replacing|logs|cache|special|dedup)/.test(v.name);
-        let actions = '';
-        if (isLeaf && ['logs', 'cache', 'spares'].includes(vdevSectionName)) {
-          actions = `
-          <span class="vdev-actions">
-            <button class="btn-vdev" data-action="remove-device" data-pool="${esc(p.name)}" data-device="${esc(v.name)}">Remove</button>
-          </span>`;
-        } else if (isLeaf && vdevSectionName === 'data') {
-          actions = `
-          <span class="vdev-actions">
-            <button class="btn-vdev" data-action="replace" data-pool="${esc(p.name)}" data-device="${esc(v.name)}">Replace</button>
-            ${v.state === 'OFFLINE'
-              ? `<button class="btn-vdev" data-action="online" data-pool="${esc(p.name)}" data-device="${esc(v.name)}">Online</button>`
-              : `<button class="btn-vdev" data-action="offline" data-pool="${esc(p.name)}" data-device="${esc(v.name)}">Offline</button>`}
-          </span>`;
+        const classSection = ['special', 'dedup'].includes(vdevSectionName);
+        const btn = (action, label) =>
+          `<button class="btn-vdev" data-action="${action}" data-pool="${esc(p.name)}" data-device="${esc(v.name)}" data-section="${esc(vdevSectionName)}">${label}</button>`;
+        const buttons = [];
+        if (isLeaf && (vdevSectionName === 'data' || classSection)) {
+          buttons.push(btn('replace', 'Replace'));
+          buttons.push(v.state === 'OFFLINE' ? btn('online', 'Online') : btn('offline', 'Offline'));
         }
+        if ((isLeaf && ['logs', 'cache', 'spares'].includes(vdevSectionName)) || (classSection && v.depth === 1)) {
+          buttons.push(btn('remove-device', 'Remove'));
+        }
+        const actions = buttons.length ? `
+          <span class="vdev-actions">${buttons.join('')}</span>` : '';
         return `
           <div class="vdev-row" style="--vdepth:${indent}">
             <span class="vdev-name">${esc(v.name)}</span>
@@ -296,7 +295,7 @@ delegate(document.getElementById('pools-grid'), {
   'replace':        ({ pool, device }) => openReplaceDeviceDialog(pool, device),
   'offline':        ({ pool, device }) => offlineDevice(pool, device),
   'online':         ({ pool, device }) => onlineDevice(pool, device),
-  'remove-device':  ({ pool, device }) => removePoolDevice(pool, device),
+  'remove-device':  ({ pool, device, section }) => removePoolDevice(pool, device, section),
 });
 
 // ── Resilver helpers ──────────────────────────────────────────────────────────
@@ -409,6 +408,10 @@ async function openCreatePoolDialog() {
   document.getElementById('createPoolCompression').value = '';
   document.getElementById('createPoolConfirmInput').value = '';
   document.getElementById('createPoolConfirmBtn').disabled = true;
+  document.getElementById('createPoolMirrorSpecial').checked = true;
+  document.getElementById('createPoolMirrorDedup').checked = true;
+  document.getElementById('createPoolMirrorLog').checked = false;
+  _syncCreatePoolRoles();
   const picker = document.getElementById('createPoolDevices');
   picker.innerHTML = '<div class="loading">Loading devices&hellip;</div>';
   document.getElementById('createPoolDialog').showModal();
@@ -418,13 +421,46 @@ async function openCreatePoolDialog() {
     picker.innerHTML = free.length
       ? free.map(d => `
           <label class="checkbox-label">
-            <input type="checkbox" class="create-pool-dev" value="${esc(d.path)}">
+            <select class="create-pool-role" data-device="${esc(d.path)}">${_createPoolRoleOptions}</select>
             <span class="mono">${esc(d.path)}</span> · ${fmtBytes(d.size_bytes)}${d.model ? ' · ' + esc(d.model) : ''}
           </label>`).join('')
       : '<div class="loading">No unused devices found.</div>';
   } catch (err) {
     picker.innerHTML = '<div class="loading">Failed to list devices.</div>';
   }
+}
+
+// Every disk gets one role, so a disk can't land in two groups (#180).
+const _createPoolRoles = [
+  ['', '—'], ['data', 'data'], ['special', 'special'], ['dedup', 'dedup'],
+  ['log', 'log'], ['cache', 'cache'], ['spare', 'spare'],
+];
+const _createPoolRoleOptions = _createPoolRoles.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+
+// Devices per role from the picker: { data: [...], special: [...], … }.
+function _createPoolGroups() {
+  const groups = {};
+  for (const sel of document.querySelectorAll('.create-pool-role')) {
+    if (sel.value) (groups[sel.value] ||= []).push(sel.dataset.device);
+  }
+  return groups;
+}
+
+// Mirror toggles show only for roles that have disks; the pool-loss warning
+// only while a special/dedup group is unmirrored.
+function _syncCreatePoolRoles() {
+  const g = _createPoolGroups();
+  const show = (id, on) => { document.getElementById(id).style.display = on ? '' : 'none'; };
+  show('createPoolMirrorSpecialRow', g.special);
+  show('createPoolMirrorDedupRow', g.dedup);
+  show('createPoolMirrorLogRow', g.log);
+  show('createPoolClassWarning',
+    (g.special && !document.getElementById('createPoolMirrorSpecial').checked) ||
+    (g.dedup && !document.getElementById('createPoolMirrorDedup').checked));
+}
+document.getElementById('createPoolDevices').addEventListener('change', _syncCreatePoolRoles);
+for (const id of ['createPoolMirrorSpecial', 'createPoolMirrorDedup', 'createPoolMirrorLog']) {
+  document.getElementById(id).addEventListener('change', _syncCreatePoolRoles);
 }
 
 function _syncCreatePoolConfirm() {
@@ -438,10 +474,18 @@ document.getElementById('createPoolConfirmInput').addEventListener('input', _syn
 async function confirmCreatePool() {
   const name = document.getElementById('createPoolName').value.trim();
   const vdevType = document.getElementById('createPoolType').value;
-  const devices = [...document.querySelectorAll('.create-pool-dev:checked')].map(cb => cb.value);
+  const groups = _createPoolGroups();
+  const devices = groups.data || [];
   if (!reZFSPoolName.test(name)) { toast('Invalid pool name', 'err'); return; }
   const min = _vdevMinDevices[vdevType] || 1;
-  if (devices.length < min) { toast(`${vdevType} needs at least ${min} device${min === 1 ? '' : 's'}`, 'err'); return; }
+  if (devices.length < min) { toast(`${vdevType} needs at least ${min} data device${min === 1 ? '' : 's'}`, 'err'); return; }
+  const classVdevs = {};
+  for (const [kind, box] of [['special', 'createPoolMirrorSpecial'], ['dedup', 'createPoolMirrorDedup'], ['log', 'createPoolMirrorLog']]) {
+    if (!groups[kind]) continue;
+    const mirror = document.getElementById(box).checked;
+    if (mirror && groups[kind].length < 2) { toast(`A mirrored ${kind} vdev needs at least 2 devices`, 'err'); return; }
+    classVdevs[kind] = { devices: groups[kind], mirror };
+  }
   document.getElementById('createPoolDialog').close();
   const op = startOp(`Create pool: ${name}`);
   try {
@@ -451,6 +495,9 @@ async function confirmCreatePool() {
       devices,
       ashift: document.getElementById('createPoolAshift').value,
       compression: document.getElementById('createPoolCompression').value,
+      ...classVdevs,
+      ...(groups.cache ? { cache: groups.cache } : {}),
+      ...(groups.spare ? { spare: groups.spare } : {}),
     });
     op.done(`Create pool: ${name}`, data.tasks, null);
     toast(`Pool ${name} created`, 'ok');
@@ -535,7 +582,7 @@ async function exportPool(pool) {
   }
 }
 
-// ── Pool expansion (add vdev / cache / log / spare, remove aux device) ────────
+// ── Pool expansion (add vdev / cache / log / spare / special / dedup, remove) ─
 let _expandPool = '';
 
 async function openExpandPoolDialog(pool) {
@@ -543,9 +590,8 @@ async function openExpandPoolDialog(pool) {
   document.getElementById('expandPoolName').textContent = pool;
   document.getElementById('expandPoolKind').value = 'data';
   document.getElementById('expandPoolVdevType').value = 'mirror';
-  document.getElementById('expandPoolLogMirror').checked = false;
   document.getElementById('expandPoolConfirmInput').value = '';
-  _syncExpandPoolUI();
+  _onExpandPoolKind();
   const picker = document.getElementById('expandPoolDevices');
   picker.innerHTML = '<div class="loading">Loading devices&hellip;</div>';
   document.getElementById('expandPoolDialog').showModal();
@@ -564,24 +610,43 @@ async function openExpandPoolDialog(pool) {
   }
 }
 
-// Data vdev additions are irreversible — they need the typed confirmation.
-// The vdev-type select only applies to data; the mirror checkbox only to log.
+// Classes that take an optional mirror keyword, and the ones whose loss
+// loses the pool (mirrored by default, #180).
+const _mirrorableKinds = ['log', 'special', 'dedup'];
+const _poolCriticalKinds = ['special', 'dedup'];
+
+// A new kind re-applies its mirror default: on for special/dedup, off for log.
+function _onExpandPoolKind() {
+  const kind = document.getElementById('expandPoolKind').value;
+  document.getElementById('expandPoolMirror').checked = _poolCriticalKinds.includes(kind);
+  _syncExpandPoolUI();
+}
+
+// Data, special and dedup additions are irreversible on most layouts — they
+// need the typed confirmation. The vdev-type select only applies to data; the
+// mirror checkbox to log/special/dedup.
 function _syncExpandPoolUI() {
   const kind = document.getElementById('expandPoolKind').value;
-  document.getElementById('expandPoolVdevTypeRow').style.display = kind === 'data' ? '' : 'none';
-  document.getElementById('expandPoolLogMirrorRow').style.display = kind === 'log' ? '' : 'none';
-  document.getElementById('expandPoolDataWarning').style.display = kind === 'data' ? '' : 'none';
-  document.getElementById('expandPoolConfirmRow').style.display = kind === 'data' ? '' : 'none';
+  const critical = _poolCriticalKinds.includes(kind);
+  const show = (id, on) => { document.getElementById(id).style.display = on ? '' : 'none'; };
+  show('expandPoolVdevTypeRow', kind === 'data');
+  show('expandPoolMirrorRow', _mirrorableKinds.includes(kind));
+  show('expandPoolDataWarning', kind === 'data');
+  show('expandPoolClassWarning', critical);
+  show('expandPoolUnmirroredWarning', critical && !document.getElementById('expandPoolMirror').checked);
+  show('expandPoolConfirmRow', kind === 'data' || critical);
   _syncExpandPoolConfirm();
 }
 
 function _syncExpandPoolConfirm() {
   const kind = document.getElementById('expandPoolKind').value;
   const typed = document.getElementById('expandPoolConfirmInput').value.trim();
-  document.getElementById('expandPoolConfirmBtn').disabled = kind === 'data' && typed !== _expandPool;
+  const needsConfirm = kind === 'data' || _poolCriticalKinds.includes(kind);
+  document.getElementById('expandPoolConfirmBtn').disabled = needsConfirm && typed !== _expandPool;
 }
 
-document.getElementById('expandPoolKind').addEventListener('change', _syncExpandPoolUI);
+document.getElementById('expandPoolKind').addEventListener('change', _onExpandPoolKind);
+document.getElementById('expandPoolMirror').addEventListener('change', _syncExpandPoolUI);
 document.getElementById('expandPoolConfirmInput').addEventListener('input', _syncExpandPoolConfirm);
 
 async function confirmExpandPool() {
@@ -597,10 +662,10 @@ async function confirmExpandPool() {
     if (devices.length < min) { toast(`${vdevType} needs at least ${min} device${min === 1 ? '' : 's'}`, 'err'); return; }
     path = v1`/pools/${pool}/vdevs`;
     body = { vdev_type: vdevType, devices };
-  } else if (kind === 'log') {
-    const mirror = document.getElementById('expandPoolLogMirror').checked;
-    if (mirror && devices.length < 2) { toast('A mirrored log needs at least 2 devices', 'err'); return; }
-    path = v1`/pools/${pool}/log`;
+  } else if (_mirrorableKinds.includes(kind)) {
+    const mirror = document.getElementById('expandPoolMirror').checked;
+    if (mirror && devices.length < 2) { toast(`A mirrored ${kind} vdev needs at least 2 devices`, 'err'); return; }
+    path = { log: v1`/pools/${pool}/log`, special: v1`/pools/${pool}/special`, dedup: v1`/pools/${pool}/dedup` }[kind];
     body = { devices, mirror };
   } else {
     path = kind === 'cache' ? v1`/pools/${pool}/cache` : v1`/pools/${pool}/spare`;
@@ -623,8 +688,13 @@ async function confirmExpandPool() {
 document.getElementById('expandPoolConfirmBtn').addEventListener('click', confirmExpandPool);
 document.getElementById('expandPoolCancelBtn').addEventListener('click', () => document.getElementById('expandPoolDialog').close());
 
-async function removePoolDevice(pool, device) {
-  if (!confirm(`Remove ${device} from pool ${pool}?`)) return;
+// Removing a special/dedup vdev first copies its data to the data vdevs;
+// ZFS refuses it on pools with raidz data vdevs, and the op-log shows why.
+async function removePoolDevice(pool, device, section) {
+  const note = ['special', 'dedup'].includes(section)
+    ? `\n\nIts ${section === 'special' ? 'metadata' : 'dedup table'} is copied to the data vdevs first. ZFS refuses this on pools with raidz data vdevs.`
+    : '';
+  if (!confirm(`Remove ${device} (${section}) from pool ${pool}?${note}`)) return;
   const title = `Remove ${device} from ${pool}`;
   const op = startOp(title);
   try {
