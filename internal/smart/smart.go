@@ -64,8 +64,9 @@ func Collect() Result {
 }
 
 // scanned is one `smartctl --scan` entry. typ is the -d device type it
-// reports (sat, nvme, megaraid,N, …); disks behind a RAID controller share
-// one name (/dev/bus/0) and differ only by type, so it must be passed back.
+// reports (scsi, nvme, megaraid,N, …); disks behind a RAID controller share
+// one name (/dev/bus/0) and differ only by type, so for those it is passed
+// back (see queryDrive).
 type scanned struct{ name, typ string }
 
 func scanDevices() ([]scanned, error) {
@@ -123,9 +124,19 @@ type rawDrive struct {
 	} `json:"nvme_smart_health_information_log"`
 }
 
+// controllerType reports whether a --scan device type addresses a disk
+// behind a RAID controller (megaraid,N, cciss,N, areca,N, 3ware,N, …).
+// Those disks share one device name and are reachable only with -d.
+func controllerType(typ string) bool { return strings.Contains(typ, ",") }
+
 func queryDrive(device, typ string) (DriveInfo, error) {
+	// Pass -d only for controller members. Plain --scan doesn't open the
+	// devices and names their type from the device name alone: on Linux
+	// every SATA disk comes back as "scsi", and `-d scsi` reads it through
+	// the SCSI layer — no model, temperature or power-on hours, and a
+	// misleading health verdict. smartctl's own autodetection finds SAT.
 	args := []string{"-a", device}
-	if typ != "" {
+	if controllerType(typ) {
 		args = []string{"-a", "-d", typ, device}
 	}
 	out, err := runSmartctl(args...)
@@ -155,7 +166,7 @@ func queryDrive(device, typ string) (DriveInfo, error) {
 	}
 	// Disks behind a controller share a device name; the type tells them
 	// apart (#236).
-	if strings.Contains(typ, ",") {
+	if controllerType(typ) {
 		info.Device = device + " [" + typ + "]"
 	}
 	for _, attr := range raw.AtaSmartAttributes.Table {

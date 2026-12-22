@@ -199,7 +199,7 @@ func main() {
 	apiHandler.RegisterRoutes(reg)
 
 	staticDir := filepath.Join(*baseDir, "static")
-	mux.Handle("/", http.FileServer(http.Dir(staticDir)))
+	mux.Handle("/", revalidate(http.FileServer(http.Dir(staticDir))))
 
 	authMW := auth.NewMiddleware(cfg, store)
 	// CrossOriginGuard runs before auth: a cross-site write is refused whatever
@@ -353,4 +353,15 @@ func redirectTarget(requestHost, tlsPort, requestURI string) string {
 		return "https://" + host + requestURI
 	}
 	return "https://" + net.JoinHostPort(host, tlsPort) + requestURI
+}
+
+// revalidate makes browsers check static files with the server on every
+// load (a cheap 304 when unchanged). Without Cache-Control they may reuse
+// cached JS heuristically after an upgrade, so an old pools.js met an API
+// that had changed under it: it showed passed:null as FAILED (#236).
+func revalidate(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		h.ServeHTTP(w, r)
+	})
 }
