@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
@@ -130,7 +131,7 @@ func main() {
 		*addr = "127.0.0.1:8080"
 	}
 	store := auth.NewSessionStore(cfg.SessionTTL.Duration)
-	rl := auth.NewRateLimiter()
+	rl := auth.NewRateLimiter(cfg.TrustedProxies)
 
 	runner := ansible.NewRunner(*baseDir)
 
@@ -202,16 +203,21 @@ func main() {
 	if *tlsFlag && cfg.TLSCertPath != "" && cfg.TLSKeyPath != "" {
 		// Without a password the TLS listeners stay on loopback too (#192).
 		httpsAddr, redirectAddr := tlsAddrs(cfg.PasswordHash == "", *tlsPort, *httpPort)
-		srv := &http.Server{Addr: httpsAddr, Handler: handler}
+		srv := newServer(httpsAddr, handler)
 
-		// HTTP redirect server: plain HTTP → HTTPS.
-		redirectSrv := &http.Server{
-			Addr: redirectAddr,
-			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				target := redirectTarget(r.Host, *tlsPort, r.URL.RequestURI())
-				http.Redirect(w, r, target, http.StatusMovedPermanently)
-			}),
-		}
+		// HTTP redirect server: plain HTTP → HTTPS, only ever to a host the
+		// certificate covers or the address the request arrived on (#280).
+		certHosts := loadCertHosts(cfg.TLSCertPath)
+		redirectSrv := newServer(redirectAddr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			local, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+			localAddr := ""
+			if local != nil {
+				localAddr = local.String()
+			}
+			host := redirectHost(r.Host, localAddr, certHosts)
+			target := redirectTarget(host, *tlsPort, r.URL.RequestURI())
+			http.Redirect(w, r, target, http.StatusMovedPermanently)
+		}))
 
 		go func() {
 			<-ctx.Done()
@@ -232,7 +238,7 @@ func main() {
 			os.Exit(1)
 		}
 	} else {
-		srv := &http.Server{Addr: *addr, Handler: handler}
+		srv := newServer(*addr, handler)
 
 		go func() {
 			<-ctx.Done()
@@ -256,6 +262,21 @@ func main() {
 	// this is the portable guarantee.
 	sched.Stop()
 	jobMgr.Shutdown(jobs.ShutdownGracePeriod)
+}
+
+// newServer returns an http.Server with connection timeouts (#280). Without
+// them a client can hold connections open by sending headers byte by byte
+// (slowloris) against a listener that runs as root and needs no login to
+// reach. ReadHeaderTimeout bounds the request headers, IdleTimeout a
+// keep-alive connection between requests. No ReadTimeout or WriteTimeout:
+// the SSE stream (/api/v1/events) stays open for as long as the tab does.
+func newServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 }
 
 func checkDeps(baseDir string) error {

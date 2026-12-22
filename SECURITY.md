@@ -24,6 +24,8 @@ sudo service dumpstore restart
 
 If no password is configured the service binds to `127.0.0.1` only and logs a warning.
 
+Every listener (HTTP, HTTPS and the HTTP→HTTPS redirect) limits how long a client may take to send its request headers (10 s) and how long an idle keep-alive connection stays open (120 s), so a slow client can't hold connections open indefinitely before logging in. JSON request bodies are capped at 1 MiB (`413` above that) (#280).
+
 ---
 
 ## TLS / plaintext credentials
@@ -45,6 +47,8 @@ Without TLS these credentials travel in plaintext.
 2. **SSH tunnel** — `ssh -L 8080:localhost:8080 nas-host` and access via `http://localhost:8080`. No certificate required.
 3. **VPN** — restrict access to a WireGuard or OpenVPN network you already trust.
 4. **Built-in TLS** — start dumpstore with `--tls` and set `tls_cert_path` / `tls_key_path` in the config file (self-signed generation, an existing certificate, or ACME via `lego` from the UI). HTTPS listens on `--tls-port` (443) and `--http-port` (80) redirects to it. The certificate is loaded at startup, so restart after changing it. See the wiki's Installation page.
+
+The redirect on port 80 keeps the request's `Host` only when the certificate covers that name or address, or when it is the address the request arrived on. Anything else is redirected to that local address instead, so a forged `Host` header can't turn the redirect into a pointer to another site (#280).
 
 ---
 
@@ -70,6 +74,8 @@ Every value written into the dumpstore-owned `smb.conf` is validated twice: per 
 
 If you run dumpstore behind an authenticating proxy (nginx, Caddy, Authelia, etc.) you can configure the proxy's CIDR in `trusted_proxies` and have the proxy set `X-Remote-User`. dumpstore will accept that header as the authenticated identity from those IPs, bypassing the password login.
 
+From the same addresses dumpstore also honours `X-Forwarded-For` and `X-Forwarded-Proto` (#280). The login rate limit then counts per client: the rightmost `X-Forwarded-For` entry that isn't itself a trusted proxy, IPv6 clients per /64, so one client can't lock everyone out and a client can't pick its own address by sending the header. The session cookie is marked `Secure` when the proxy reports `X-Forwarded-Proto: https`. From any other address these headers are ignored.
+
 **Never** configure `trusted_proxies` to include IPs you do not fully control — any host in that range can impersonate any username.
 
 **Same-host proxy caveat:** with the proxy on the dumpstore host, `trusted_proxies` has to contain `127.0.0.1/32`, and then **every local user or process** that can reach `127.0.0.1:8080` can send `X-Remote-User` and use the full API as root. Only do this on hosts without untrusted local users, or run the proxy on another host. Trust scoped to a permission-restricted unix socket is planned in [#212](https://github.com/langerma/dumpstore/issues/212).
@@ -81,3 +87,4 @@ If you run dumpstore behind an authenticating proxy (nginx, Caddy, Authelia, etc
 - Use a reverse proxy with TLS so the session cookie and passwords are encrypted in transit.
 - The service runs as root (required for ZFS). Treat it with the same access controls you would apply to a root shell.
 - Firewall the port at the OS level if a proxy is not in use.
+- `GET /metrics` needs no login by default (`unprotected_paths: ["/metrics"]`) so Prometheus can scrape it. It exposes request counts, Go runtime figures and the exact dumpstore version (`dumpstore_build_info`), no data or names from your pools. To require authentication, set `"unprotected_paths": []` in `dumpstore.conf` and let the scraper log in or go through an authenticating proxy (#280).

@@ -75,7 +75,7 @@ func query(u *url.URL) string {
 func routeMux() (*http.ServeMux, map[string]apispec.Route) {
 	mux := http.NewServeMux()
 	reg := dsapi.NewRegistry(mux)
-	auth.RegisterRoutes(reg, &auth.Config{}, auth.NewSessionStore(time.Hour), auth.NewRateLimiter())
+	auth.RegisterRoutes(reg, &auth.Config{}, auth.NewSessionStore(time.Hour), auth.NewRateLimiter(nil))
 	(&dsapi.Handler{}).RegisterRoutes(reg)
 	routes := map[string]apispec.Route{}
 	for _, r := range reg.Routes() {

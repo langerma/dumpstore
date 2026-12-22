@@ -29,7 +29,7 @@ const specFile = "../../api/openapi.json"
 func fullRegistry(t *testing.T) *apispec.Registry {
 	t.Helper()
 	reg := NewRegistry(http.NewServeMux())
-	auth.RegisterRoutes(reg, &auth.Config{}, auth.NewSessionStore(time.Hour), auth.NewRateLimiter())
+	auth.RegisterRoutes(reg, &auth.Config{}, auth.NewSessionStore(time.Hour), auth.NewRateLimiter(nil))
 	(&Handler{}).RegisterRoutes(reg)
 	return reg
 }

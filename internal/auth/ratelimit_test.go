@@ -11,7 +11,7 @@ import (
 
 // fakeClock returns a limiter whose clock the test advances.
 func fakeClock() (*RateLimiter, *time.Time) {
-	rl := NewRateLimiter()
+	rl := NewRateLimiter(nil)
 	now := time.Unix(1_700_000_000, 0)
 	rl.now = func() time.Time { return now }
 	return rl, &now

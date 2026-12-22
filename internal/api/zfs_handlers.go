@@ -415,6 +415,12 @@ func (h *Handler) cloneSnapshot(ctx context.Context, in struct {
 	if !strings.Contains(req.Target, "/") {
 		return CloneSnapshotResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("target must include a pool prefix"))
 	}
+	// 404 like the other snapshot routes, not a 500 from zfs (#280).
+	if ok, err := snapshotExists(req.Snapshot); err != nil {
+		return CloneSnapshotResult{}, err
+	} else if !ok {
+		return CloneSnapshotResult{}, errStatus(http.StatusNotFound, fmt.Errorf("snapshot %q not found", req.Snapshot))
+	}
 
 	out, err := h.runLocal(ctx, ops.Step{
 		Name: "Clone " + req.Snapshot + " to " + req.Target,

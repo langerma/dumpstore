@@ -329,11 +329,16 @@ func (h *Handler) getEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Parse and validate requested topics; unknown names are silently ignored.
+	// Parse and validate requested topics; unknown names are silently ignored,
+	// repeats collapse: each topic maps to one channel below, so a second
+	// subscription for the same name was overwritten in the map — never read,
+	// never unsubscribed, leaked for the life of the process (#280).
 	var topics []string
+	seen := make(map[string]bool)
 	for _, t := range strings.Split(r.URL.Query().Get("topics"), ",") {
 		t = strings.TrimSpace(t)
-		if broker.ValidTopics[t] {
+		if broker.ValidTopics[t] && !seen[t] {
+			seen[t] = true
 			topics = append(topics, t)
 		}
 	}

@@ -27,17 +27,29 @@ type RateLimiter struct {
 	buckets   map[string]*ipBucket
 	lastSweep time.Time
 	now       func() time.Time // time source; tests replace it
+	trusted   trustedProxies
 }
 
-// NewRateLimiter creates a new RateLimiter.
-func NewRateLimiter() *RateLimiter {
-	return &RateLimiter{buckets: make(map[string]*ipBucket), now: time.Now}
+// NewRateLimiter creates a new RateLimiter. trusted is the trusted_proxies
+// list: behind one of those proxies the client is taken from
+// X-Forwarded-For instead of the peer address (#280).
+func NewRateLimiter(trusted []string) *RateLimiter {
+	return &RateLimiter{buckets: make(map[string]*ipBucket), now: time.Now, trusted: parseTrustedProxies(trusted)}
+}
+
+// key is r's bucket: the client address (see trustedProxies.clientIP),
+// IPv6 by /64; the raw peer string if it isn't an IP.
+func (rl *RateLimiter) key(r *http.Request) string {
+	if ip := rl.trusted.clientIP(r); ip != nil {
+		return rateKey(ip)
+	}
+	return extractIP(r.RemoteAddr)
 }
 
 // Allow reserves a login attempt for the request IP. It returns false and
 // the time until the window resets when the IP has used up its attempts.
 func (rl *RateLimiter) Allow(r *http.Request) (retryAfter time.Duration, ok bool) {
-	ip := extractIP(r.RemoteAddr)
+	ip := rl.key(r)
 
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
@@ -60,7 +72,7 @@ func (rl *RateLimiter) Allow(r *http.Request) (retryAfter time.Duration, ok bool
 func (rl *RateLimiter) Reset(r *http.Request) {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
-	delete(rl.buckets, extractIP(r.RemoteAddr))
+	delete(rl.buckets, rl.key(r))
 }
 
 // sweep drops expired buckets, at most once per window. rl.mu must be held.

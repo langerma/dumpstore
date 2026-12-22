@@ -2,7 +2,6 @@ package auth
 
 import (
 	"encoding/json"
-	"net"
 	"net/http"
 	"strings"
 )
@@ -12,22 +11,15 @@ import (
 //   - requests bearing a valid session cookie
 //   - requests with X-Remote-User header from a trusted proxy CIDR
 type Middleware struct {
-	cfg          *Config
-	store        *SessionStore
-	trustedCIDRs []*net.IPNet
+	cfg     *Config
+	store   *SessionStore
+	trusted trustedProxies
 }
 
 // NewMiddleware parses TrustedProxies CIDRs from cfg and returns a Middleware.
 // Invalid CIDR strings are silently skipped (they were validated at startup).
 func NewMiddleware(cfg *Config, store *SessionStore) *Middleware {
-	m := &Middleware{cfg: cfg, store: store}
-	for _, cidr := range cfg.TrustedProxies {
-		_, ipNet, err := net.ParseCIDR(cidr)
-		if err == nil {
-			m.trustedCIDRs = append(m.trustedCIDRs, ipNet)
-		}
-	}
-	return m
+	return &Middleware{cfg: cfg, store: store, trusted: parseTrustedProxies(cfg.TrustedProxies)}
 }
 
 // Wrap returns an http.Handler that enforces authentication before delegating
@@ -111,18 +103,5 @@ func (m *Middleware) Identity(r *http.Request) (user string, ok bool) {
 // isTrustedProxy reports whether the request's remote IP is in a configured
 // trusted proxy CIDR.
 func (m *Middleware) isTrustedProxy(r *http.Request) bool {
-	if len(m.trustedCIDRs) == 0 {
-		return false
-	}
-	ipStr := extractIP(r.RemoteAddr)
-	ip := net.ParseIP(ipStr)
-	if ip == nil {
-		return false
-	}
-	for _, cidr := range m.trustedCIDRs {
-		if cidr.Contains(ip) {
-			return true
-		}
-	}
-	return false
+	return m.trusted.fromProxy(r)
 }

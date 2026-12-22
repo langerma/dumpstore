@@ -23,6 +23,7 @@ Conventions that apply to every operation:
 - **Paths** live under `/api/v1`. Dataset, snapshot and device names contain `/` and `@`: percent-encode them as one path segment (`/api/v1/datasets/tank%2Fdata/acl`). Reverse proxies must forward `%2F` undecoded, see [[Installation]].
 - **Writes** (`POST`, `PUT`, `PATCH`, `DELETE`) accept an optional `X-Operation-ID` header and return `tasks` (the op-log steps); see [Operations](#operations) below.
 - **Errors** share one body, `{"error": "…"}`, plus `tasks` for a failed write and `conflicts` for the reference guard's `409`.
+- **Request bodies** are JSON and capped at 1 MiB; a larger one gets `413` before it is read into memory (#280).
 
 The sections below describe behaviour the schema can't express: validation rules, what runs on the host, side effects and SSE topics. Where they and the spec disagree, the spec is right; please report it.
 
@@ -63,7 +64,7 @@ Answers with a `302` redirect, except when an API client is rate limited:
 | Rate limited, browser | `302` → `/login?error=Too+many+attempts.+Try+again+later.` | — |
 | Rate limited, `Accept: application/json` | `429` with `Retry-After: <seconds>` and `{"error": "too many failed login attempts; try again later"}` | — |
 
-Rate limit: 10 failed attempts per source IP per 60 s window (counted from the first failure). A successful login resets the IP's count; while blocked, even the correct password is refused. Behind a reverse proxy all clients share the proxy's IP.
+Rate limit: 10 failed attempts per client per 60 s window (counted from the first failure); IPv6 clients are counted per /64. A successful login resets the client's count; while blocked, even the correct password is refused. The client is the source IP, or behind a proxy listed in `trusted_proxies` the rightmost `X-Forwarded-For` entry that isn't itself a trusted proxy (#280). The session cookie is `Secure` over HTTPS, including when a trusted proxy reports `X-Forwarded-Proto: https`.
 
 ### POST /auth/logout
 
@@ -604,7 +605,7 @@ Validation (`400`):
 - `snapshot` must be `dataset@label` with a valid dataset name and label
 - `target` must be a valid ZFS name that contains `/`
 
-The snapshot is not checked for existence beforehand. If it is missing, or `target` already exists or is in a different pool, `zfs clone` fails and the request returns `500` with `tasks`.
+`404` when the snapshot doesn't exist (#280). If `target` already exists or is in a different pool, `zfs clone` fails and the request returns `500` with `tasks`.
 
 On success, returns `201` and publishes `dataset.query` and `snapshot.query`.
 
@@ -1861,7 +1862,7 @@ No request body. Runs `tls_acme_renew.yml` → `lego --email … --domains … -
 
 Subscribe to live data updates. The server pushes named events whenever data changes.
 
-**Query parameter:** `topics` — comma-separated list of topics to subscribe to.
+**Query parameter:** `topics` — comma-separated list of topics to subscribe to. Unknown names are ignored and a repeated name counts once (#280).
 
 **Available topics:**
 
