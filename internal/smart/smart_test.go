@@ -120,7 +120,7 @@ func TestCollectUnknownHealthAndDeviceType(t *testing.T) {
 	fakeSmartctl(t,
 		`{"devices":[{"name":"/dev/sdz","type":"sat"},{"name":"/dev/bus/0","type":"megaraid,0"},{"name":"/dev/bus/0","type":"megaraid,1"}]}`,
 		map[string]string{
-			"sdz_sat":      `{"device":{"name":"/dev/sdz","protocol":"ATA"},"model_name":"USB bridge"}`,
+			"sdz":          `{"device":{"name":"/dev/sdz","protocol":"ATA"},"model_name":"USB bridge"}`,
 			"0_megaraid_0": `{"device":{"name":"/dev/bus/0","protocol":"SCSI"},"serial_number":"A","smart_status":{"passed":true}}`,
 			"0_megaraid_1": `{"device":{"name":"/dev/bus/0","protocol":"SCSI"},"serial_number":"B","smart_status":{"passed":false}}`,
 		})
@@ -136,5 +136,24 @@ func TestCollectUnknownHealthAndDeviceType(t *testing.T) {
 	}
 	if d := res.Drives[2]; d.Device != "/dev/bus/0 [megaraid,1]" || d.Serial != "B" || d.Passed == nil || *d.Passed {
 		t.Errorf("megaraid,1 = %+v", d)
+	}
+}
+
+// TestCollectAutodetectsPlainTypes: plain `smartctl --scan` names every
+// Linux SATA disk "scsi" without opening it. Passing that back as -d scsi
+// read real WD SATA disks as SCSI devices with no model, temperature or
+// power-on hours. Only controller members get -d; the rest are queried
+// without it, so smartctl autodetects SAT. The stub only has fixtures for
+// the untyped names: a -d scsi query finds none and the drive would vanish.
+func TestCollectAutodetectsPlainTypes(t *testing.T) {
+	fakeSmartctl(t,
+		`{"devices":[{"name":"/dev/sda","type":"scsi"},{"name":"/dev/nvme0","type":"nvme"}]}`,
+		map[string]string{"sda": ataDrive, "nvme0": nvmeDrive})
+	res := Collect()
+	if len(res.Drives) != 2 {
+		t.Fatalf("drives = %+v, want both queried without -d", res.Drives)
+	}
+	if d := res.Drives[0]; d.Protocol != "ATA" || d.Model != "WDC WD40" || d.TempC != 34 || d.Device != "/dev/sda" {
+		t.Errorf("SATA disk = %+v, want the autodetected ATA data", d)
 	}
 }

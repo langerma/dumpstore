@@ -256,7 +256,7 @@ No pool, dataset or SMART metrics are exported. Only `/api/*` and `/metrics` req
 
 ### GET /api/v1/system/smart
 
-S.M.A.R.T. summary for every device found by `smartctl --scan`, read with `smartctl -j -a -d <type> <dev>` (the type `--scan` reports, so disks behind a RAID controller such as `megaraid,N` are read individually). Each `smartctl` run is killed after 30 s.
+S.M.A.R.T. summary for every device found by `smartctl --scan`, read with `smartctl -j -a <dev>`, letting smartctl autodetect the type. Only disks behind a RAID controller (`--scan` types like `megaraid,N`, `cciss,N`) get `-d <type>`: they share one device name and are reachable only that way. Other `--scan` types are guesses from the device name (every Linux SATA disk is `scsi`) and are not passed on. Each `smartctl` run is killed after 30 s.
 
 ```json
 {
