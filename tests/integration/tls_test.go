@@ -4,6 +4,7 @@ package integration
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -66,4 +67,32 @@ func TestTLSGencert(t *testing.T) {
 		"cert_path": certDir + "/missing.pem", "key_path": certDir + "/key.pem",
 	})
 	apiStatus(t, http.StatusBadRequest, "PATCH", "/api/v1/tls", map[string]string{"cert_path": certDir + "/cert.pem"})
+}
+
+// TestACMEValidation covers the ACME routes as far as the VMs allow (#235):
+// a real issue or renew needs a public domain and an ACME server, so only
+// the refusals before lego runs are checked — bad input, and renew without
+// an issued certificate. Nothing is written in either case.
+func TestACMEValidation(t *testing.T) {
+	for _, body := range []map[string]string{
+		{"email": "", "domain": "nas.example.org"},
+		{"email": "admin@example.org", "domain": ""},
+		{"email": "not-an-email", "domain": "nas.example.org"},
+		{"email": "admin@example.org", "domain": "bad domain!"},
+		{"email": "admin@example.org", "domain": "-oProxy.example.org"},
+		{"email": "admin@example.org", "domain": "nas.example.org", "cert_dir": "relative/dir"},
+	} {
+		apiStatus(t, http.StatusBadRequest, "POST", "/api/v1/tls/acme/issue", body)
+	}
+
+	st := decode[struct {
+		ACMEDomain string `json:"acme_domain"`
+	}](t, apiOK(t, "GET", "/api/v1/tls", nil))
+	if st.ACMEDomain != "" {
+		t.Skipf("ACME is configured on this VM (%s); the not-configured refusal can't be checked", st.ACMEDomain)
+	}
+	body := apiStatus(t, http.StatusBadRequest, "POST", "/api/v1/tls/acme/renew", nil)
+	if !strings.Contains(string(body), "not configured") {
+		t.Fatalf("renew without ACME: %s", truncate(body, 300))
+	}
 }

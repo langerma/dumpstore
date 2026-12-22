@@ -38,8 +38,14 @@ func ListUsers() ([]User, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parsePasswd(string(data)), nil
+}
+
+// parsePasswd parses passwd(5) content. A line whose UID or GID isn't a
+// number is skipped: it used to become UID 0, i.e. root (#235).
+func parsePasswd(data string) []User {
 	users := make([]User, 0)
-	for _, line := range strings.Split(string(data), "\n") {
+	for _, line := range strings.Split(data, "\n") {
 		if line == "" || line[0] == '#' {
 			continue
 		}
@@ -47,8 +53,11 @@ func ListUsers() ([]User, error) {
 		if len(f) < 7 {
 			continue
 		}
-		uid, _ := strconv.Atoi(f[2])
-		gid, _ := strconv.Atoi(f[3])
+		uid, uerr := strconv.Atoi(f[2])
+		gid, gerr := strconv.Atoi(f[3])
+		if uerr != nil || gerr != nil {
+			continue
+		}
 		users = append(users, User{
 			Username: f[0],
 			UID:      uid,
@@ -57,7 +66,7 @@ func ListUsers() ([]User, error) {
 			Shell:    strings.TrimSpace(f[6]),
 		})
 	}
-	return users, nil
+	return users
 }
 
 // ListGroups parses /etc/group and returns all local groups.
@@ -66,8 +75,14 @@ func ListGroups() ([]Group, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseGroup(string(data)), nil
+}
+
+// parseGroup parses group(5) content; a line with a non-numeric GID is
+// skipped (#235).
+func parseGroup(data string) []Group {
 	groups := make([]Group, 0)
-	for _, line := range strings.Split(string(data), "\n") {
+	for _, line := range strings.Split(data, "\n") {
 		if line == "" || line[0] == '#' {
 			continue
 		}
@@ -75,18 +90,21 @@ func ListGroups() ([]Group, error) {
 		if len(f) < 4 {
 			continue
 		}
-		gid, _ := strconv.Atoi(f[2])
+		gid, err := strconv.Atoi(f[2])
+		if err != nil {
+			continue
+		}
 		members := make([]string, 0)
 		if f[3] != "" {
-			for _, m := range strings.Split(strings.TrimSpace(f[3]), ",") {
-				if m != "" {
+			for _, m := range strings.Split(f[3], ",") {
+				if m = strings.TrimSpace(m); m != "" {
 					members = append(members, m)
 				}
 			}
 		}
 		groups = append(groups, Group{Name: f[0], GID: gid, Members: members})
 	}
-	return groups, nil
+	return groups
 }
 
 // ErrSambaNotAvailable is returned by ListSambaUsers when pdbedit is not in PATH.
@@ -137,20 +155,25 @@ func ListShells() []string {
 	return shells
 }
 
-// UIDMin returns the minimum UID for regular users from /etc/login.defs (default 1000).
+// UIDMin returns the minimum UID for regular users from /etc/login.defs
+// (default 1000; FreeBSD has no login.defs).
 func UIDMin() int {
 	data, err := os.ReadFile("/etc/login.defs")
 	if err != nil {
 		return 1000
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "UID_MIN") && !strings.HasPrefix(line, "#") {
-			f := strings.Fields(line)
-			if len(f) == 2 {
-				if v, err := strconv.Atoi(f[1]); err == nil {
-					return v
-				}
+	return parseUIDMin(string(data))
+}
+
+// parseUIDMin returns the UID_MIN value from login.defs(5) content, or 1000.
+// Only the exact key counts: a key that merely starts with UID_MIN used to
+// match too (#235).
+func parseUIDMin(data string) int {
+	for _, line := range strings.Split(data, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 && f[0] == "UID_MIN" {
+			if v, err := strconv.Atoi(f[1]); err == nil {
+				return v
 			}
 		}
 	}

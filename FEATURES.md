@@ -88,6 +88,7 @@
 
 | Bug                                                                                         | Priority | Issue                                                   | Notes                                                                                                   |
 |---------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
+| Disable then enable leaves smbd untracked on Ubuntu; later restarts time out | Medium | [#306](https://github.com/langerma/dumpstore/issues/306) | systemd loses the running daemon when the `smb.service` alias is removed and recreated; `nmbd` likewise |
 | Let's Encrypt certificates cannot be renewed from dumpstore | Medium | [#190](https://github.com/langerma/dumpstore/issues/190) | TLS-ALPN-01 needs port 443; no timer; cert loaded once (ACME settings are persisted since #227) |
 | Same-host proxy: `trusted_proxies: ["127.0.0.1/32"]` trusts every local user's `X-Remote-User` | Medium | [#212](https://github.com/langerma/dumpstore/issues/212) | Any local process can impersonate the admin; fixed by socket-scoped trust in #212. Until then: proxy on another host, or no shared shell access |
 
@@ -104,7 +105,6 @@ Every row carries a **Scope** verdict from the [manage-vs-integrate boundary](AG
 | ZFS native encryption              | Low      | manage | [#20](https://github.com/langerma/dumpstore/issues/20) | Load/unload keys, keystatus display |
 | OTEL ZFS read-path spans           | Low      | integrate | [#167](https://github.com/langerma/dumpstore/issues/167) | Child spans for `internal/zfs` read commands; needs ctx threaded through read helpers. Split out of #49 |
 | Special / dedup vdevs              | Medium   | manage | [#180](https://github.com/langerma/dumpstore/issues/180) | Add special (metadata/small blocks) and dedup vdevs via Expand (mirrored by default, type-to-confirm); Replace/Offline/Online for their disks; `special_small_blocks` in the dataset drawer |
-| Test coverage gaps                 | Medium   | internal | [#235](https://github.com/langerma/dumpstore/issues/235) | Data-destroying logic, untested write routes, pool-safety negative test, argv validators, tests that can't fail, timing-based tests |
 | Write-path and ownership refactor  | Low      | internal | [#228](https://github.com/langerma/dumpstore/issues/228) | Dataset destroy/rename via Ansible, private exec helpers, takeover drift from AGENTS.md |
 
 ---

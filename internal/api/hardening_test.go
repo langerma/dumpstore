@@ -64,6 +64,52 @@ func TestGetEventsDedupesTopics(t *testing.T) {
 		"no subscriber left after disconnect")
 }
 
+// TestGetEventsSubscribedBeforeHeaders covers #235: once the client has
+// the 200, its subscriptions exist, so an event published right away is
+// delivered. The handler used to flush the headers first and subscribe
+// after, and the integration test slept 500 ms to cover that window. The
+// probe records the subscriber count at the first Flush, the moment the
+// client can see the response, so the order is checked exactly.
+func TestGetEventsSubscribedBeforeHeaders(t *testing.T) {
+	b := broker.New()
+	h := &Handler{broker: b}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := &flushProbe{ResponseRecorder: httptest.NewRecorder(), atFlush: -1, flushed: make(chan struct{})}
+	w.count = func() int { return b.Subscribers("pool.query") }
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.getEvents(w, httptest.NewRequest("GET", "/?topics=pool.query", nil).WithContext(ctx))
+	}()
+	select {
+	case <-w.flushed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("handler never flushed")
+	}
+	cancel()
+	<-done
+	if w.atFlush != 1 {
+		t.Fatalf("%d subscribers when the headers were flushed, want 1", w.atFlush)
+	}
+}
+
+// flushProbe records count() at the first Flush.
+type flushProbe struct {
+	*httptest.ResponseRecorder
+	count   func() int
+	atFlush int
+	flushed chan struct{}
+}
+
+func (p *flushProbe) Flush() {
+	if p.atFlush < 0 {
+		p.atFlush = p.count()
+		close(p.flushed)
+	}
+	p.ResponseRecorder.Flush()
+}
+
 func waitFor(t *testing.T, cond func() bool, what string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

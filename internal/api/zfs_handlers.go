@@ -707,6 +707,12 @@ func (h *Handler) rewriteDataset(ctx context.Context, in struct {
 	if name == "" || !validZFSName(name) {
 		return RewriteResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid dataset name"))
 	}
+	// Refuse up front instead of starting a job that can only fail with
+	// "unrecognized command" (#235).
+	if !zfs.Caps().Rewrite {
+		return RewriteResult{}, errStatus(http.StatusConflict,
+			fmt.Errorf("zfs rewrite is not supported by this OpenZFS version (needs 2.3 or later)"))
+	}
 	req := in.Body
 
 	datasets, err := zfs.ListDatasets()

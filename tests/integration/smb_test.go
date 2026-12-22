@@ -310,3 +310,54 @@ func TestSMBApplyValidatesAndRollsBack(t *testing.T) {
 	}
 	unchanged("after a failed start")
 }
+
+// TestWSDDApply covers POST /api/v1/smb/wsdd/apply (#235). Where the wsdd
+// unit reads its options from a file (Linux, wsdd-server), the apply renders
+// that file with Samba's workgroup and wsdd reports as managed. Where it
+// doesn't (FreeBSD's rc.d reads smb4.conf itself) or wsdd is missing, the
+// documented 409 comes back. The options file is restored afterwards.
+func TestWSDDApply(t *testing.T) {
+	if !ensureSMBInit(t) {
+		skipMissingTool(t, "smbd not in VM %s", vmName)
+	}
+	type wsddStatus struct {
+		Installed bool   `json:"installed"`
+		ConfPath  string `json:"conf_path"`
+		Managed   bool   `json:"managed"`
+		Workgroup string `json:"workgroup"`
+	}
+	status := func() wsddStatus {
+		st := decode[struct {
+			WSDD *wsddStatus `json:"wsdd"`
+		}](t, apiOK(t, "GET", "/api/v1/smb/status", nil))
+		if st.WSDD == nil {
+			t.Fatalf("smb status has no wsdd part")
+		}
+		return *st.WSDD
+	}
+	before := status()
+	if !before.Installed || before.ConfPath == "" {
+		body := apiStatus(t, http.StatusConflict, "POST", "/api/v1/smb/wsdd/apply", nil)
+		if !strings.Contains(string(body), "wsdd") {
+			t.Fatalf("409 doesn't explain itself: %s", truncate(body, 300))
+		}
+		if out, _ := vmExecErr("uname -s"); strings.TrimSpace(out) == "Linux" {
+			skipMissingTool(t, "wsdd-server not installed in VM %s (only the 409 was checked)", vmName)
+		}
+		return
+	}
+
+	conf := before.ConfPath
+	vmExec(t, "cp -p "+conf+" "+conf+".itest-bak")
+	t.Cleanup(func() { _, _ = vmExecErr("mv " + conf + ".itest-bak " + conf) })
+
+	assertTasks(t, apiOK(t, "POST", "/api/v1/smb/wsdd/apply", nil))
+	after := status()
+	if !after.Managed {
+		t.Errorf("wsdd after apply: %+v, want managed", after)
+	}
+	got := vmExec(t, "cat "+conf)
+	if !strings.Contains(got, "WSDD_PARAMS=") || !strings.Contains(got, "--workgroup "+after.Workgroup) {
+		t.Fatalf("%s after apply:\n%s\nwant WSDD_PARAMS with --workgroup %s", conf, got, after.Workgroup)
+	}
+}

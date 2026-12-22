@@ -132,8 +132,9 @@ func (s *Scheduler) run(ctx context.Context, stop <-chan struct{}, done chan<- s
 }
 
 // tick fires every task whose schedule matches now and that isn't already
-// running. Exported only so tests can drive the scheduler synchronously.
-func (s *Scheduler) tick(ctx context.Context, now time.Time) {
+// running, and returns the IDs it started, so tests can drive the scheduler
+// synchronously and check that a tick fired nothing without sleeping.
+func (s *Scheduler) tick(ctx context.Context, now time.Time) (started []string) {
 	s.mu.RLock()
 	due := make([]*registered, 0, len(s.tasks))
 	for _, t := range s.tasks {
@@ -149,9 +150,11 @@ func (s *Scheduler) tick(ctx context.Context, now time.Time) {
 				"task", t.id, "schedule", t.schedule.String())
 			continue
 		}
+		started = append(started, t.id)
 		go func(t *registered) {
 			defer t.running.Store(false)
 			t.fn(ctx)
 		}(t)
 	}
+	return started
 }

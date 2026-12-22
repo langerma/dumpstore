@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // freshLogin attempts a login on a new, cookie-less client and reports
@@ -34,10 +35,7 @@ func relogin(t *testing.T, pass string) {
 // TestChangePassword changes the admin password, proves every session —
 // the caller's included — is invalidated and only the new password logs in,
 // then changes it back (#271).
-// A successful change-username is deliberately not covered: a failure
-// mid-test would strand the VM with unknown credentials. Its password
-// requirement is covered by TestChangeUsernameNeedsPassword, which changes
-// nothing.
+// A successful username change is covered by TestChangeUsername.
 func TestChangePassword(t *testing.T) {
 	const newPass = "itest-new-password"
 	backupDumpstoreConf(t)
@@ -110,4 +108,116 @@ func TestChangeUsernameNeedsPassword(t *testing.T) {
 		t.Fatalf("admin login broken after refused username changes")
 	}
 	apiOK(t, "GET", "/api/v1/auth/whoami", nil)
+}
+
+// TestChangeUsername renames the admin, proves every session ends and only
+// the new name logs in, then renames it back (#235). If the API revert
+// fails, the cleanup restores dumpstore.conf and restarts the service, so
+// the VM never keeps unknown credentials.
+func TestChangeUsername(t *testing.T) {
+	const newUser = "itest-renamed"
+	backupDumpstoreConf(t)
+	rename := func(to string) (int, []byte) {
+		return api(t, "PUT", "/api/v1/auth/username", map[string]string{
+			"username": to, "current_password": adminPass,
+		})
+	}
+	reverted := false
+	t.Cleanup(func() {
+		if reverted {
+			return
+		}
+		if resp := postLogin(t, newUser, adminPass); resp.StatusCode == http.StatusFound {
+			if status, _ := rename(adminUser); status == http.StatusOK {
+				relogin(t, adminPass)
+				return
+			}
+		}
+		t.Errorf("reverting the username over the API failed; restoring dumpstore.conf and restarting dumpstore")
+		vmExec(t, "c=$(ls /etc/dumpstore/dumpstore.conf /usr/local/etc/dumpstore/dumpstore.conf 2>/dev/null | head -1); "+
+			"cp -p /tmp/itest-dumpstore.conf \"$c\" && "+
+			"if command -v systemctl >/dev/null; then systemctl restart dumpstore; "+
+			"else service dumpstore restart >/dev/null 2>&1 </dev/null; fi")
+		waitFor(t, "dumpstore back with the original admin", time.Minute, func() bool {
+			return freshLogin(t, adminUser, adminPass)
+		})
+		relogin(t, adminPass)
+	})
+
+	apiStatus(t, http.StatusBadRequest, "PUT", "/api/v1/auth/username", map[string]string{
+		"username": "bad name!", "current_password": adminPass,
+	})
+	status, b := rename(newUser)
+	if status != http.StatusOK {
+		reverted = true // nothing changed
+		t.Fatalf("rename: status %d, body: %s", status, truncate(b, 2000))
+	}
+	assertTasks(t, b)
+
+	apiStatus(t, http.StatusUnauthorized, "GET", "/api/v1/auth/whoami", nil)
+	if freshLogin(t, adminUser, adminPass) {
+		t.Errorf("old username still logs in after the rename")
+	}
+	if !freshLogin(t, newUser, adminPass) {
+		t.Fatalf("new username does not log in")
+	}
+	postLogin(t, newUser, adminPass) // sign the shared client in under the new name
+	cfg := decode[struct {
+		Username string `json:"username"`
+	}](t, apiOK(t, "GET", "/api/v1/auth/config", nil))
+	if cfg.Username != newUser {
+		t.Errorf("auth config username = %q, want %q", cfg.Username, newUser)
+	}
+
+	if status, b := rename(adminUser); status != http.StatusOK {
+		t.Fatalf("rename back: status %d, body: %s", status, truncate(b, 2000))
+	}
+	reverted = true
+	relogin(t, adminPass)
+	apiOK(t, "GET", "/api/v1/auth/whoami", nil)
+}
+
+// TestLogout: logging out ends the session on the server, not just the
+// cookie in the browser — the old cookie no longer works (#235). A separate
+// client is used so the suite's shared session survives.
+func TestLogout(t *testing.T) {
+	c := newClient(t)
+	u, _ := url.Parse(baseURL)
+	var session *http.Cookie
+	for _, ck := range c.Jar.Cookies(u) {
+		if ck.Name == "dumpstore_session" {
+			session = ck
+		}
+	}
+	if session == nil {
+		t.Fatalf("no session cookie after login")
+	}
+	whoami := func(ck *http.Cookie) int {
+		req, _ := http.NewRequest("GET", baseURL+"/api/v1/auth/whoami", nil)
+		req.AddCookie(ck)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if s := whoami(session); s != http.StatusOK {
+		t.Fatalf("whoami before logout: %d", s)
+	}
+
+	noRedirect := *c
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := noRedirect.Post(baseURL+"/auth/logout", "application/x-www-form-urlencoded", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/login" {
+		t.Fatalf("logout: status %d, Location %q; want 302 -> /login", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if s := whoami(session); s != http.StatusUnauthorized {
+		t.Fatalf("old session cookie after logout: %d, want 401", s)
+	}
+	apiOK(t, "GET", "/api/v1/auth/whoami", nil) // the shared session is unaffected
 }
