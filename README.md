@@ -35,8 +35,8 @@ If you run a Helios64, an old server, or any ZFS box where you care about what i
 
 **Replication & jobs**
 - One-shot `zfs send | zfs recv` to a local pool or over SSH, incremental and `--raw`
-- Cron-scheduled replication (standard 5-field syntax with Vixie cron day semantics) with holds, incremental selection, and retention pruning on source and destination — one run at a time per task, recursive tasks prune child snapshots together with the parent, a failed run removes its own snapshot instead of leaving it on the source, and an unreachable target or hung command fails the run instead of blocking the task
-- Long-running work runs as cancellable background jobs whose records survive restarts (written atomically, even under concurrent updates); cancel reaches every process of a send/receive pipeline, also after `zfs send` has exited; shutdown terminates every running job (no orphaned transfers on FreeBSD either), and a job that completed on its own keeps its success status even if a cancel races it
+- Cron-scheduled replication (standard 5-field syntax with Vixie cron day semantics) with holds, incremental selection, and retention pruning on source and destination — each task prunes only its own snapshots on both sides, never the incremental base — one run at a time per task, recursive tasks prune child snapshots together with the parent, a failed run removes its own snapshot instead of leaving it on the source, and an unreachable target or hung command fails the run instead of blocking the task
+- Long-running work runs as cancellable background jobs whose records survive restarts (written atomically, even under concurrent updates); cancel reaches every process of a send/receive pipeline, also after `zfs send` has exited; shutdown terminates every running job (no orphaned transfers on FreeBSD either), and a job that completed on its own keeps its success status even if a cancel or a shutdown races it; pipeline exit codes are recorded accurately even though the failure names the pipeline's binary
 
 **Sharing**
 - NFS via the ZFS `sharenfs` property

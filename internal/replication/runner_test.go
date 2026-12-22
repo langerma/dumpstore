@@ -184,12 +184,12 @@ func TestAfterJobSuccessSettles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Three target snapshots; retention 1 destroys the two oldest, with -r
-	// because the task is recursive.
+	// Three target snapshots of this task; retention 1 destroys the two
+	// oldest, with -r because the task is recursive.
 	cmds := fakeZFS(t, []string{
-		"tank/backup@dumpstore-repl-2026-11-01_00-00-00",
-		"tank/backup@dumpstore-repl-2026-11-02_00-00-00",
-		"tank/backup@dumpstore-repl-2026-11-03_00-00-00",
+		"tank/backup@" + ownPrefix(tk.ID) + "2026-11-01_00-00-00",
+		"tank/backup@" + ownPrefix(tk.ID) + "2026-11-02_00-00-00",
+		"tank/backup@" + ownPrefix(tk.ID) + "2026-11-03_00-00-00",
 	})
 	ctx := runCtx(t, r)
 
@@ -207,14 +207,14 @@ func TestAfterJobSuccessSettles(t *testing.T) {
 		t.Errorf("hold never released; commands: %v", cmds.all())
 	}
 	for _, want := range []string{
-		"zfs destroy -r tank/backup@dumpstore-repl-2026-11-01_00-00-00",
-		"zfs destroy -r tank/backup@dumpstore-repl-2026-11-02_00-00-00",
+		"zfs destroy -r tank/backup@" + ownPrefix(tk.ID) + "2026-11-01_00-00-00",
+		"zfs destroy -r tank/backup@" + ownPrefix(tk.ID) + "2026-11-02_00-00-00",
 	} {
 		if !cmds.contains(want) {
 			t.Errorf("missing %q; commands: %v", want, cmds.all())
 		}
 	}
-	if cmds.contains("zfs destroy -r tank/backup@dumpstore-repl-2026-11-03_00-00-00") {
+	if cmds.contains("zfs destroy -r tank/backup@" + ownPrefix(tk.ID) + "2026-11-03_00-00-00") {
 		t.Errorf("the newest target snapshot must survive; commands: %v", cmds.all())
 	}
 

@@ -235,13 +235,13 @@ func TestFindLastCommonMissingTarget(t *testing.T) {
 
 func TestPruneTargetRemovesOldest(t *testing.T) {
 	list := []string{
-		"tank/backup@dumpstore-repl-2026-11-01_00-00-00",
-		"tank/backup@dumpstore-repl-2026-11-02_00-00-00",
-		"tank/backup@dumpstore-repl-2026-11-03_00-00-00",
-		"tank/backup@dumpstore-repl-2026-11-04_00-00-00",
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-01_00-00-00",
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-02_00-00-00",
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-03_00-00-00",
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-04_00-00-00",
 	}
 	cmds := fakeZFS(t, list)
-	destroyed, err := pruneTarget("tank/backup", "", 2, false)
+	destroyed, err := pruneTarget("tank/backup", "", "1a2b3c4d", list[3], 2, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,16 +255,56 @@ func TestPruneTargetRemovesOldest(t *testing.T) {
 	}
 }
 
+func TestPruneTargetScopedToOwnTask(t *testing.T) {
+	// Several tasks may share one destination: task A's prune must never
+	// touch task B's snapshots — B's newest is its incremental base, and
+	// destroying it forces a full resend into the shared target (#221 on
+	// the target side).
+	own := []string{
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-01_00-00-00",
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-02_00-00-00",
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-03_00-00-00",
+	}
+	others := []string{
+		"tank/backup@dumpstore-repl-9f8e7d6c-2026-11-02_00-00-00",
+		"tank/backup@dumpstore-repl-9f8e7d6c-2026-11-03_00-00-00",
+	}
+	fakeZFS(t, append(append([]string{}, own...), others...))
+	destroyed, err := pruneTarget("tank/backup", "", "1a2b3c4d", own[2], 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := own[:2]; !slices.Equal(destroyed, want) {
+		t.Fatalf("destroyed %v, want %v", destroyed, want)
+	}
+}
+
+func TestPruneTargetKeepsIncrementalBase(t *testing.T) {
+	// keep — the snapshot just received — is never destroyed, even when a
+	// skewed creation order would place it inside the excess window.
+	list := []string{
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-01_00-00-00",
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-02_00-00-00",
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-03_00-00-00",
+	}
+	keep := "tank/backup@dumpstore-repl-1a2b3c4d-2026-11-02_00-00-00"
+	fakeZFS(t, list)
+	destroyed, err := pruneTarget("tank/backup", "", "1a2b3c4d", keep, 1, false)
+	if err != nil || !slices.Equal(destroyed, list[:1]) {
+		t.Fatalf("destroyed %v, err %v — the incremental base must survive", destroyed, err)
+	}
+}
+
 func TestPruneTargetRetainAtLeastOne(t *testing.T) {
 	// retention_count 0 must never destroy everything (#222): the newest
 	// snapshot is the incremental base for the next run.
 	list := []string{
-		"tank/backup@dumpstore-repl-2026-11-01_00-00-00",
-		"tank/backup@dumpstore-repl-2026-11-02_00-00-00",
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-01_00-00-00",
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-02_00-00-00",
 	}
 	for _, retain := range []int{0, -3} {
 		fakeZFS(t, list)
-		destroyed, err := pruneTarget("tank/backup", "", retain, false)
+		destroyed, err := pruneTarget("tank/backup", "", "1a2b3c4d", "", retain, false)
 		if err != nil || !slices.Equal(destroyed, list[:1]) {
 			t.Errorf("retain %d: destroyed %v, err %v — the newest snapshot must survive", retain, destroyed, err)
 		}
@@ -275,14 +315,14 @@ func TestPruneTargetRecursiveDestroysWithR(t *testing.T) {
 	// Recursive tasks snapshot with -r; destroying the parent with -r also
 	// takes the child snapshots on the target (#222).
 	list := []string{
-		"tank/backup@dumpstore-repl-2026-11-01_00-00-00",
-		"tank/backup@dumpstore-repl-2026-11-02_00-00-00",
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-01_00-00-00",
+		"tank/backup@dumpstore-repl-1a2b3c4d-2026-11-02_00-00-00",
 	}
 	cmds := fakeZFS(t, list)
-	if _, err := pruneTarget("tank/backup", "", 1, true); err != nil {
+	if _, err := pruneTarget("tank/backup", "", "1a2b3c4d", "", 1, true); err != nil {
 		t.Fatal(err)
 	}
-	want := "zfs destroy -r tank/backup@dumpstore-repl-2026-11-01_00-00-00"
+	want := "zfs destroy -r tank/backup@dumpstore-repl-1a2b3c4d-2026-11-01_00-00-00"
 	all := cmds.all()
 	if len(all) != 1 || all[0] != want {
 		t.Fatalf("commands %v, want [%q]", all, want)
