@@ -54,7 +54,7 @@ type Task struct {
 // RunRecord is one entry in Task.LastRuns.
 type RunRecord struct {
 	JobID      string    `json:"job_id"`
-	Snapshot   string    `json:"snapshot"`    // source snapshot created for this run
+	Snapshot   string    `json:"snapshot"` // source snapshot created for this run
 	StartedAt  time.Time `json:"started_at"`
 	FinishedAt time.Time `json:"finished_at,omitempty"`
 	Status     string    `json:"status"` // "success" | "failed" | "cancelled" | "interrupted"

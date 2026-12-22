@@ -80,6 +80,7 @@ The test: *does the feature make dumpstore better at running ZFS + shares, or do
 ```bash
 make ci                    # all PR checks in parallel: ci-go ci-frontend ci-openapi-lint ci-forge ci-release ci-docs
 make ci-full               # + Linux and FreeBSD VM suites in parallel, both with DUMPSTORE_REQUIRE_TOOLS=1
+make fmt                   # gofmt with the go.mod toolchain (ci-go fails via fmt-check otherwise; #283)
 make ci-integration        # Linux VM suite only (what CI's linux-vm job runs)
 make ci-freebsd            # FreeBSD VM suite only (what CI's freebsd-vm job runs)
 go build ./...             # must always pass before committing

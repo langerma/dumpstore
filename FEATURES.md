@@ -116,7 +116,6 @@ Every row carries a **Scope** verdict from the [manage-vs-integrate boundary](AG
 | ZFS native encryption              | Low      | manage | [#20](https://github.com/langerma/dumpstore/issues/20) | Load/unload keys, keystatus display |
 | OTEL ZFS read-path spans           | Low      | integrate | [#167](https://github.com/langerma/dumpstore/issues/167) | Child spans for `internal/zfs` read commands; needs ctx threaded through read helpers. Split out of #49 |
 | Special / dedup vdevs              | Medium   | manage | [#180](https://github.com/langerma/dumpstore/issues/180) | Add special (metadata/small blocks) and dedup vdevs via Expand (mirrored by default, type-to-confirm); Replace/Offline/Online for their disks; `special_small_blocks` in the dataset drawer |
-| CI gaps                            | Medium   | internal | [#283](https://github.com/langerma/dumpstore/issues/283) | Pinned gofmt gate, `DUMPSTORE_REQUIRE_TOOLS` for disk-count/autosnap skips, scratch-disk provisioning check, tests for `internal/smart` |
 | Test coverage gaps                 | Medium   | internal | [#235](https://github.com/langerma/dumpstore/issues/235) | Data-destroying logic, untested write routes, pool-safety negative test, argv validators, tests that can't fail, timing-based tests |
 | Write-path and ownership refactor  | Low      | internal | [#228](https://github.com/langerma/dumpstore/issues/228) | Dataset destroy/rename via Ansible, private exec helpers, takeover drift from AGENTS.md |
 

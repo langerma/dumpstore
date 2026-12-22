@@ -139,6 +139,7 @@ make screenshots         # regenerate screenshots/ from the VM with demo data (n
 
 make ci                  # every PR check from CI (except the .deb install test), locally and in parallel, with a pass/fail table
 make ci-full             # … plus the Linux and FreeBSD VM integration suites, in parallel
+make fmt                 # gofmt with the toolchain go.mod declares (CI checks it)
 ```
 
 The VMs need [Lima](https://github.com/lima-vm/lima). See [tests/integration/README.md](tests/integration/README.md) for the integration suite.

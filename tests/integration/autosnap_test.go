@@ -113,7 +113,10 @@ func TestAutosnapTakeoverRelease(t *testing.T) {
 	}
 	before, initial := fingerprint(), status()
 	if !initial.OSDaemonActive || initial.DumpstoreManaged {
-		t.Skipf("expected the OS daemon to own auto-snapshots initially, got %+v", initial)
+		// A fresh VM starts with the OS daemon in charge; anything else is
+		// broken provisioning or a leftover takeover, not a reason to pass
+		// in CI (#283).
+		skipMissingTool(t, "expected the OS daemon to own auto-snapshots initially, got %+v", initial)
 	}
 	t.Cleanup(func() {
 		if st, _ := api(t, "POST", "/api/v1/auto-snapshot/release", nil); st != http.StatusOK {

@@ -16,7 +16,7 @@ type DriveInfo struct {
 	Device        string `json:"device"`
 	Model         string `json:"model"`
 	Serial        string `json:"serial"`
-	Protocol      string `json:"protocol"`      // "ATA", "SCSI", "NVMe"
+	Protocol      string `json:"protocol"`       // "ATA", "SCSI", "NVMe"
 	CapacityBytes uint64 `json:"capacity_bytes"` // 0 if unknown
 	TempC         int    `json:"temp_c"`         // 0 if unknown
 	PowerOnHours  int    `json:"power_on_hours"`

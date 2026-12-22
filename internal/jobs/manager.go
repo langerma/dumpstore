@@ -442,7 +442,7 @@ func (m *Manager) RunPipeline(callerCtx context.Context, jobType string, left, r
 			Status:    StatusRunning,
 			StartedAt: time.Now().UTC(),
 		},
-		pgid:   leaderPid, // both children share the left's group (Pgid below)
+		pgid: leaderPid, // both children share the left's group (Pgid below)
 		span: startJobSpan(callerCtx, jobType, id,
 			append(append([]string{}, left...), append([]string{"|"}, right...)...)),
 		exited: make(chan struct{}),

@@ -121,7 +121,22 @@ ci:
 ci-full: ci
 	@MAKE="$(MAKE)" dev/ci/run.sh ci-integration ci-freebsd
 
-ci-go:
+# gofmt from the toolchain go.mod declares, not whatever Go is installed
+# locally: formatting may change between releases, and a local run and CI
+# must agree (#283; same idea as the nfpm pin, #142). In CI that is the
+# installed toolchain; elsewhere `go` fetches it once into the module cache.
+# dev/ci/gofmt.sh resolves the version: BSD make (make install on the
+# FreeBSD VM) reads this file too, so no GNU-only $(shell …) here.
+fmt:
+	@dev/ci/gofmt.sh -w $$(git ls-files '*.go')
+
+fmt-check:
+	@out=$$(dev/ci/gofmt.sh -l $$(git ls-files '*.go')) || exit 1; \
+	if [ -n "$$out" ]; then \
+	  echo "gofmt (go.mod toolchain) would reformat — run 'make fmt':"; echo "$$out"; exit 1; \
+	fi
+
+ci-go: fmt-check
 	go build ./...
 	go vet ./...
 	go vet -tags integration ./tests/integration/
@@ -366,6 +381,10 @@ install: check-prereqs build
 VM_LINUX   := dumpstore-linux
 VM_FREEBSD := dumpstore-freebsd
 
+# Scratch disks the integration suite uses (DUMPSTORE_TEST_DISKS defaults).
+VM_LINUX_TEST_DISKS   := /dev/vdc /dev/vdd /dev/vde
+VM_FREEBSD_TEST_DISKS := /dev/vtbd2 /dev/vtbd3 /dev/vtbd4
+
 
 vm-linux-start:
 	@command -v limactl >/dev/null 2>&1 || { \
@@ -379,11 +398,9 @@ vm-linux-start:
 	  limactl start $(VM_LINUX); \
 	else \
 	  echo "==> Creating ZFS data disk..."; \
-	  limactl disk create dumpstore-linux-data --size 10GiB 2>/dev/null || true; \
+	  dev/ci/vm-disk.sh dumpstore-linux-data 10GiB || exit 1; \
 	  echo "==> Creating integration-test scratch disks..."; \
-	  for n in 1 2 3; do \
-	    limactl disk create dumpstore-linux-test$$n --size 1GiB 2>/dev/null || true; \
-	  done; \
+	  for n in 1 2 3; do dev/ci/vm-disk.sh dumpstore-linux-test$$n 1GiB || exit 1; done; \
 	  echo "==> Creating and provisioning VM $(VM_LINUX) (first run, takes a few minutes)..."; \
 	  limactl create --name=$(VM_LINUX) dev/lima-linux.yaml; \
 	  limactl start $(VM_LINUX); \
@@ -408,6 +425,9 @@ vm-linux-verify:
 	  limactl shell --tty=false $(VM_LINUX) -- sh -c "command -v $$tool" >/dev/null || missing="$$missing $$tool"; \
 	done; [ -z "$$missing" ] || { echo "missing in VM:$$missing"; exit 1; }
 	limactl shell --tty=false $(VM_LINUX) -- sudo zpool list -H -o name tank
+	@missing=""; for d in $(VM_LINUX_TEST_DISKS); do \
+	  limactl shell --tty=false $(VM_LINUX) -- test -e $$d || missing="$$missing $$d"; \
+	done; [ -z "$$missing" ] || { echo "test disks missing in VM:$$missing — rebuild: make vm-linux-destroy vm-linux-start"; exit 1; }
 
 vm-linux-deploy:
 	@echo "==> Packing source..."
@@ -460,11 +480,9 @@ vm-freebsd-start:
 	  limactl start $(VM_FREEBSD); \
 	else \
 	  echo "==> Creating ZFS data disk..."; \
-	  limactl disk create dumpstore-freebsd-data --size 10GiB 2>/dev/null || true; \
+	  dev/ci/vm-disk.sh dumpstore-freebsd-data 10GiB || exit 1; \
 	  echo "==> Creating integration-test scratch disks..."; \
-	  for n in 1 2 3; do \
-	    limactl disk create dumpstore-freebsd-test$$n --size 1GiB 2>/dev/null || true; \
-	  done; \
+	  for n in 1 2 3; do dev/ci/vm-disk.sh dumpstore-freebsd-test$$n 1GiB || exit 1; done; \
 	  echo "==> Creating and provisioning VM $(VM_FREEBSD) (first run, takes a few minutes)..."; \
 	  limactl create --name=$(VM_FREEBSD) dev/lima-freebsd.yaml; \
 	  limactl start $(VM_FREEBSD); \
@@ -495,6 +513,9 @@ vm-freebsd-verify:
 	  limactl shell --tty=false $(VM_FREEBSD) -- sudo sh -c "command -v $$tool" >/dev/null 2>&1 || missing="$$missing $$tool"; \
 	done; [ -z "$$missing" ] || { echo "missing in VM:$$missing"; exit 1; }
 	@limactl shell --tty=false $(VM_FREEBSD) -- sudo zpool list -H -o name tank 2>/dev/null | grep -x tank
+	@missing=""; for d in $(VM_FREEBSD_TEST_DISKS); do \
+	  limactl shell --tty=false $(VM_FREEBSD) -- test -e $$d || missing="$$missing $$d"; \
+	done; [ -z "$$missing" ] || { echo "test disks missing in VM:$$missing — rebuild: make vm-freebsd-destroy vm-freebsd-start"; exit 1; }
 
 vm-freebsd-deploy:
 	@echo "==> Packing source..."

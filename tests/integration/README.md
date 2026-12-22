@@ -98,7 +98,7 @@ an aborted run cannot poison the next one.
 | `DUMPSTORE_USER` / `DUMPSTORE_PASS` | `admin` / `admin` | Login credentials |
 | `DUMPSTORE_TEST_POOL` | `tank` | Existing pool for dataset/snapshot tests |
 | `DUMPSTORE_TEST_DISKS` | `/dev/vdc,/dev/vdd,/dev/vde` | Three unused disks for pool tests (set empty to skip them) |
-| `DUMPSTORE_REQUIRE_TOOLS` | unset | `1` turns "tool not installed" skips into failures. CI, `make ci-integration` and `make ci-freebsd` set it, after checking the VM's provisioning; a plain `make test-integration` on a stale VM keeps skipping |
+| `DUMPSTORE_REQUIRE_TOOLS` | unset | `1` turns "tool not installed" skips into failures, and the same for missing provisioned state: fewer than three attached test disks, or an initial auto-snapshot owner other than the OS daemon (#283). CI, `make ci-integration` and `make ci-freebsd` set it, after checking the VM's provisioning; a plain `make test-integration` on a stale VM keeps skipping |
 
 ### Against the FreeBSD VM
 
@@ -135,7 +135,9 @@ make test-integration
 Before the suite runs, a *Verify VM provisioning* step (`make vm-linux-verify`; FreeBSD: `make vm-freebsd-verify`) fails the job if the
 provision script did not reach `==> Provisioning complete.`, if any tool the
 suite uses is missing, or if `tank` doesn't exist. Lima reports READY even
-when provisioning aborted half-way. The suite then runs with
+when provisioning aborted half-way. They also fail if a scratch test disk
+(`/dev/vdc`–`vde`, FreeBSD `/dev/vtbd2`–`vtbd4`) isn't attached; `vm-*-start`
+no longer swallows a failed `limactl disk create` (#283). The suite then runs with
 `DUMPSTORE_REQUIRE_TOOLS=1`, so a missing tool fails its tests instead of
 skipping them. Every PR also compiles this suite
 (`go vet -tags integration ./tests/integration/`) in the `CI` workflow.

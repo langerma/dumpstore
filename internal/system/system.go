@@ -169,7 +169,7 @@ type SoftwareTool struct {
 // NetworkInterface holds information about a single network interface.
 type NetworkInterface struct {
 	Name      string   `json:"name"`
-	State     string   `json:"state"`      // "up" | "down"
+	State     string   `json:"state"` // "up" | "down"
 	MAC       string   `json:"mac"`
 	MTU       int      `json:"mtu"`
 	Addrs     []string `json:"addrs"`      // IPv4 and IPv6 CIDRs

@@ -303,9 +303,9 @@ func (reg *Registry) Spec() ([]byte, error) {
 
 func (reg *Registry) operation(g *generator, r Route) (Schema, error) {
 	op := Schema{
-		"operationId":            r.OperationID(),
-		"summary":                r.Summary,
-		"tags":                   []any{r.Tag()},
+		"operationId": r.OperationID(),
+		"summary":     r.Summary,
+		"tags":        []any{r.Tag()},
 		// Forge reads its native keys; the Fern ones are kept for Fern and
 		// other tools (forge normalize maps them to the same values).
 		"x-forge-group-name":     r.Group,

@@ -25,7 +25,7 @@ var confTemplate string
 // every write.
 type SMBConfig struct {
 	Global      SMBGlobal
-	Homes       *SMBHomesConfig  // nil = [homes] section absent
+	Homes       *SMBHomesConfig // nil = [homes] section absent
 	TimeMachine []TimeMachineShare
 }
 
