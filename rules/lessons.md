@@ -136,3 +136,4 @@ A quick `grep -n '<id>' static/index.html` and `grep -n 'function <cb>' static/a
 1. When a change depends on OS service state (rc.conf, enabled units, running daemons), reset the local VM to CI's starting state for that service before trusting a green run (here: `sysrc -x samba_server_enable`).
 2. On FreeBSD, don't trust rc.d's exit code or `onestatus`: check the output for "Cannot '…'", and use `pgrep` to ask whether a daemon runs.
 3. Surface a command's own message with a separate `fail` task: with `failed_when`, ansible-core reports only "failed_when evaluated to True".
+4. A newly installed package's state counts too: #230's CHAP login test read the open-iscsi initiator name, which the long-lived VM had and CI's fresh install doesn't (Ubuntu ships `GenerateName=yes`). Tests set the state they need (and restore it) instead of reading what the VM happens to have.

@@ -186,17 +186,25 @@ func removeLIOTarget(iqn, zvol string) {
 		" targetcli saveconfig >/dev/null 2>&1; true")
 }
 
-// lioInitiator returns the VM's open-iscsi initiator name, skipping the test
-// without open-iscsi.
+// lioInitiator gives the VM's open-iscsi initiator a known name for the test
+// and restores the original file afterwards; it skips without open-iscsi. A
+// fresh install has no name yet (Ubuntu ships GenerateName=yes and fills it
+// in later), so the test can't rely on one being there.
 func lioInitiator(t *testing.T) string {
 	t.Helper()
 	if _, err := vmExecErr("command -v iscsiadm"); err != nil {
 		skipMissingTool(t, "iscsiadm (open-iscsi) not in VM %s", vmName)
 	}
-	name := strings.TrimSpace(vmExec(t, "sed -n 's/^InitiatorName=//p' /etc/iscsi/initiatorname.iscsi"))
-	if name == "" {
-		t.Fatalf("no InitiatorName in /etc/iscsi/initiatorname.iscsi")
-	}
+	const (
+		name = "iqn.2026-12.local.dumpstore:itest-initiator"
+		file = "/etc/iscsi/initiatorname.iscsi"
+	)
+	// iscsid reads the name at startup.
+	vmExec(t, "cp -p "+file+" "+file+".itest-bak && echo InitiatorName="+name+" > "+file+
+		" && systemctl restart iscsid")
+	t.Cleanup(func() {
+		_, _ = vmExecErr("mv " + file + ".itest-bak " + file + " && systemctl restart iscsid")
+	})
 	return name
 }
 
