@@ -261,3 +261,23 @@ func TestConcurrent(t *testing.T) {
 		}
 	}
 }
+
+// TestRetentionByCountExact pins the bound (#281): exactly MaxRetained
+// finished operations stay. Eviction runs in Begin, before the new op is
+// added, so `>=` there is right; `>` would keep MaxRetained+1.
+func TestRetentionByCountExact(t *testing.T) {
+	r := New(nil)
+	for i := range MaxRetained + 50 {
+		id := fmt.Sprintf("op-%08d", i)
+		if err := r.Begin(id); err != nil {
+			t.Fatal(err)
+		}
+		r.Finish(id, 200, nil)
+	}
+	r.mu.Lock()
+	n := len(r.ops)
+	r.mu.Unlock()
+	if n != MaxRetained {
+		t.Fatalf("%d finished operations retained, want exactly %d", n, MaxRetained)
+	}
+}

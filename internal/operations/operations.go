@@ -121,6 +121,10 @@ func (r *Registry) Begin(id string) error {
 
 // evictLocked drops finished records older than RetainFor, then the oldest
 // finished records beyond MaxRetained. Running records are always kept.
+// It runs in Begin, before the new operation is added, so it leaves
+// MaxRetained-1 finished: once the new one finishes there are exactly
+// MaxRetained. `>=` below is deliberate — `>` would keep one too many
+// (TestRetentionByCountExact, #281).
 func (r *Registry) evictLocked() {
 	cutoff := r.now().Add(-RetainFor)
 	finished := 0

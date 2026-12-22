@@ -30,18 +30,18 @@
       ansible.builtin.command:
         argv: ["zfs", "set", "acltype=posixacl", "{{ dataset }}"]
       register: acltype_result
-      changed_when: acltype_result.rc == 0
+      changed_when: true
 
     - name: Set POSIX ACL entry (non-recursive)
       ansible.builtin.command:
         argv: ["setfacl", "-m", "{{ ace }}", "{{ mountpoint }}"]
       when: recursive != "true"
       register: acl_result
-      changed_when: acl_result.rc == 0
+      changed_when: true
 
     - name: Set POSIX ACL entry (recursive)
       ansible.builtin.command:
         argv: ["setfacl", "-R", "-m", "{{ ace }}", "{{ mountpoint }}"]
       when: recursive == "true"
       register: acl_result_r
-      changed_when: acl_result_r.rc == 0
+      changed_when: true

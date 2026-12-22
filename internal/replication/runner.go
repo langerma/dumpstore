@@ -357,7 +357,13 @@ func (r *Runner) afterJob(ctx context.Context, taskID, srcSnap string, t Task, j
 			// releaseOrphanedHolds clears it at the next startup.
 			if j, ok := r.jobs.Get(jobID); ok && isTerminal(j.Status) {
 				r.settleJob(ctx, t, srcSnap, jobID, startedAt, j)
+				return
 			}
+			// Still transferring as dumpstore stops: the jobs manager marks
+			// the job interrupted, and the run history must say so too —
+			// it used to get no entry at all (#281). Nothing is pruned.
+			r.finishRun(context.WithoutCancel(ctx), t, srcSnap, jobID, startedAt, string(jobs.StatusInterrupted),
+				errors.New("dumpstore shut down during the transfer"))
 			return
 		case <-ticker.C:
 		}

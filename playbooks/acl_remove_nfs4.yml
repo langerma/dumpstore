@@ -30,4 +30,4 @@
       ansible.builtin.command:
         argv: "{{ ['nfs4_setfacl', '-x', ace, mountpoint] if os_name.stdout == 'Linux' else ['setfacl', '-x', ace, mountpoint] }}"
       register: acl_result
-      changed_when: acl_result.rc == 0
+      changed_when: true

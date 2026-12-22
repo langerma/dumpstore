@@ -302,3 +302,28 @@ func TestSettleDiscardsSnapshotOfFailedTransfer(t *testing.T) {
 		})
 	}
 }
+
+// TestAfterJobRecordsInterruptedOnShutdown covers #281: a scheduled run
+// still transferring when dumpstore stops (its context is cancelled) used to
+// leave no entry in the run history. It is recorded as interrupted, and
+// nothing is pruned.
+func TestAfterJobRecordsInterruptedOnShutdown(t *testing.T) {
+	r, store, tk, _ := newTestRunner(t)
+	cmds := fakeZFS(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	if _, _, err := r.RunOnce(ctx, tk.ID); err != nil {
+		t.Fatal(err)
+	}
+	cancel() // shutdown while the stub job is still running
+
+	runs := waitRuns(t, store, tk.ID, 1)
+	if runs[0].Status != string(jobs.StatusInterrupted) || !strings.Contains(runs[0].Error, "shut down") {
+		t.Fatalf("run record = %+v, want interrupted", runs[0])
+	}
+	for _, c := range cmds.all() {
+		if strings.HasPrefix(c, "zfs destroy") {
+			t.Errorf("pruned on an interrupted run: %q", c)
+		}
+	}
+}

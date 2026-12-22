@@ -8,25 +8,37 @@
 # playbook, which writes smb.conf from dumpstore's template and starts or
 # reloads the Samba services.
 #
-# No required extra vars — OS is detected via gather_facts.
+# No required extra vars — the OS is detected with `uname -s` (no fact
+# gathering, per the playbook convention; #282).
 
 - name: Initialise Samba for dumpstore
   hosts: localhost
-  gather_facts: true
+  gather_facts: false
   tasks:
+    - name: Detect OS
+      ansible.builtin.command: uname -s
+      register: os_name
+      changed_when: false
+
+    - name: Assert supported OS
+      ansible.builtin.assert:
+        that:
+          - os_name.stdout in ['Linux', 'FreeBSD']
+        fail_msg: "Samba initialisation supports Linux and FreeBSD, not {{ os_name.stdout }}"
+
     - name: Set OS-specific Samba variables
       ansible.builtin.set_fact:
         smb_conf: >-
           {{ '/usr/local/etc/smb4.conf'
-             if ansible_os_family == 'FreeBSD'
+             if os_name.stdout == 'FreeBSD'
              else '/etc/samba/smb.conf' }}
         usershares_dir: >-
           {{ '/usr/local/etc/dumpstore/smb/usershares'
-             if ansible_os_family == 'FreeBSD'
+             if os_name.stdout == 'FreeBSD'
              else '/etc/dumpstore/smb/usershares' }}
         samba_services: >-
           {{ ['samba_server']
-             if ansible_os_family == 'FreeBSD'
+             if os_name.stdout == 'FreeBSD'
              else ['smbd', 'nmbd'] }}
     - name: Check if existing smb.conf is present
       ansible.builtin.stat:
@@ -45,12 +57,12 @@
       ansible.builtin.group:
         name: sambashare
         state: present
-      when: ansible_os_family != 'FreeBSD'
+      when: os_name.stdout != 'FreeBSD'
 
     - name: Create usershares directory
       ansible.builtin.file:
         path: "{{ usershares_dir }}"
         state: directory
         owner: root
-        group: "{{ 'sambashare' if ansible_os_family != 'FreeBSD' else 'wheel' }}"
-        mode: "{{ '1770' if ansible_os_family != 'FreeBSD' else '1755' }}"
+        group: "{{ 'sambashare' if os_name.stdout != 'FreeBSD' else 'wheel' }}"
+        mode: "{{ '1770' if os_name.stdout != 'FreeBSD' else '1755' }}"

@@ -818,6 +818,8 @@ Returns the recent `RunRecord` list (capped at 20):
 ]
 ```
 
+`status` is the transfer job's final status: `success`, `failed`, `cancelled`, or `interrupted` when dumpstore shut down during the transfer (nothing is pruned then; #281).
+
 ---
 
 ## Pool lifecycle
@@ -1464,7 +1466,7 @@ Set the mountpoint's owner and group (`dataset_chown.yml`, which runs `chown [-R
 | `group` | yes | Group name — both are required; to change only one, send the current value for the other |
 | `recursive` | no | `true` applies `chown -R` to everything below the mountpoint |
 
-`404` if the dataset doesn't exist. The response follows; a failed `chown` (e.g. unknown user) returns `500` with `tasks`.
+`404` if the dataset doesn't exist. `409` when the dataset isn't mounted or its mountpoint path is not a plain directory (a symlink, say): unmounted, that path belongs to the parent dataset, and whoever owns the parent directory could plant a symlink there that root would follow (#220). The response follows; a failed `chown` (e.g. unknown user) returns `500` with `tasks`.
 
 ```json
 { "dataset": "tank/data", "tasks": [ … ] }
@@ -1523,6 +1525,8 @@ Add or modify an ACL entry. The `ace` string format depends on the dataset's `ac
 
 `recursive` (POSIX only) applies `setfacl -R` to all files inside the mountpoint.
 
+`409` when the dataset isn't mounted or its mountpoint path is not a plain directory (a symlink, say): unmounted, that path belongs to the parent dataset, and whoever owns the parent directory could plant a symlink there that root would follow (#220).
+
 ### DELETE /api/v1/datasets/{name}/acl/entries?entry=\<spec\>
 
 Remove an ACL entry. The `entry` query parameter:
@@ -1530,7 +1534,7 @@ Remove an ACL entry. The `entry` query parameter:
 - **POSIX**: `user:alice`, `default:group:storage`
 - **NFSv4**: full ACE string to match
 
-Append `&recursive=true` (POSIX only) to remove recursively.
+Append `&recursive=true` (POSIX only) to remove recursively. Same mount check as adding an entry (`409`, #220).
 
 ---
 

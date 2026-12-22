@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"path"
 	"regexp"
 	"runtime"
@@ -172,6 +173,39 @@ func decodeJSON(r *http.Request, v any) error {
 	}
 	return nil
 }
+
+// safeMountpoint vets mp, dataset name's mountpoint, before a root chown or
+// setfacl runs on it (#220). The dataset must be mounted there: an unmounted
+// dataset's mountpoint is just a path in the parent's filesystem, and whoever
+// owns that directory can replace it with a symlink — root's chown or setfacl
+// then follows it to any file on the system. A mounted filesystem's root
+// can't be replaced (EBUSY), and the path is checked not to be a symlink.
+// datasetMounted and statMountpoint are variables for tests.
+func safeMountpoint(name, mp string) error {
+	if !zfs.HasMountpoint(mp) {
+		return errStatus(http.StatusBadRequest, fmt.Errorf("dataset %s has no mountpoint", name))
+	}
+	mounted, err := datasetMounted(name)
+	if err != nil {
+		return err
+	}
+	if !mounted {
+		return errStatus(http.StatusConflict, fmt.Errorf("dataset %s is not mounted; mount it first", name))
+	}
+	fi, err := statMountpoint(mp)
+	if err != nil {
+		return errStatus(http.StatusConflict, fmt.Errorf("mountpoint %s of %s: %w", mp, name, err))
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return errStatus(http.StatusConflict, fmt.Errorf("mountpoint %s of %s is not a plain directory; refusing to follow it as root", mp, name))
+	}
+	return nil
+}
+
+var (
+	datasetMounted = zfs.DatasetMounted
+	statMountpoint = os.Lstat
+)
 
 // datasetExists reports whether a dataset with the given name exists.
 func datasetExists(name string) (bool, error) {

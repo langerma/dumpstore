@@ -26,7 +26,7 @@
 # and keeps the earlier record (FreeBSD merges new finds into it).
 - name: Take over auto-snapshot execution from the OS daemon
   hosts: localhost
-  gather_facts: true
+  gather_facts: false
   vars:
     autosnap_cron_files:
       - /etc/cron.d/zfs-auto-snapshot
@@ -61,6 +61,11 @@
          | zip(autosnap_periodic_old | map(attribute='var'))
          | map('join', ' ') | list }}
   tasks:
+    - name: Detect OS
+      ansible.builtin.command: uname -s
+      register: os_name
+      changed_when: false
+
     - name: Assert required vars are defined
       ansible.builtin.assert:
         that:
@@ -79,14 +84,14 @@
       register: autosnap_timer_scan
       changed_when: false
       failed_when: false
-      when: ansible_system == "Linux"
+      when: os_name.stdout == "Linux"
 
     - name: Linux — record the timers being disabled
       ansible.builtin.copy:
         dest: "{{ timer_state_file }}"
         content: "{{ autosnap_enabled_timers | join('\n') }}\n"
         mode: "0644"
-      when: ansible_system == "Linux" and autosnap_enabled_timers | length > 0
+      when: os_name.stdout == "Linux" and autosnap_enabled_timers | length > 0
 
     - name: Linux — stop and disable zfs-auto-snapshot systemd timers
       ansible.builtin.systemd:
@@ -94,14 +99,14 @@
         enabled: false
         state: stopped
       loop: "{{ autosnap_enabled_timers }}"
-      when: ansible_system == "Linux"
+      when: os_name.stdout == "Linux"
 
     - name: Linux — disable zfs-auto-snapshot cron entries
       ansible.builtin.command:
         argv: [mv, "{{ item }}", "{{ item }}.dumpstore-disabled"]
         removes: "{{ item }}"
       loop: "{{ autosnap_cron_files }}"
-      when: ansible_system == "Linux"
+      when: os_name.stdout == "Linux"
 
     - name: FreeBSD — read zfs-periodic snapshot settings
       # rc 1 = the file or the variable does not exist.
@@ -111,7 +116,7 @@
       register: autosnap_periodic_scan
       changed_when: false
       failed_when: false
-      when: ansible_system == "FreeBSD"
+      when: os_name.stdout == "FreeBSD"
 
     - name: FreeBSD — collect the enabled settings
       ansible.builtin.set_fact:
@@ -122,7 +127,7 @@
       loop_control:
         label: "{{ item.item.0 }} {{ item.item.1 }}"
       when: >-
-        ansible_system == "FreeBSD" and (item.rc | default(1)) == 0
+        os_name.stdout == "FreeBSD" and (item.rc | default(1)) == 0
         and item.stdout | trim | lower == 'yes'
 
     - name: FreeBSD — read an earlier takeover record
@@ -131,7 +136,7 @@
       register: autosnap_periodic_record
       changed_when: false
       failed_when: false
-      when: ansible_system == "FreeBSD"
+      when: os_name.stdout == "FreeBSD"
 
     - name: FreeBSD — merge new finds into the record
       ansible.builtin.set_fact:
@@ -140,7 +145,7 @@
       loop: "{{ autosnap_periodic_enabled | default([]) }}"
       loop_control:
         label: "{{ item.file }} {{ item.var }}"
-      when: ansible_system == "FreeBSD" and (item.file ~ ' ' ~ item.var) not in autosnap_periodic_old_keys
+      when: os_name.stdout == "FreeBSD" and (item.file ~ ' ' ~ item.var) not in autosnap_periodic_old_keys
 
     # Written even when empty: release tells "nothing was enabled" apart
     # from a takeover by an older dumpstore that kept no record.
@@ -149,7 +154,7 @@
         dest: "{{ periodic_state_file }}"
         content: "{{ autosnap_periodic_record_new | default(autosnap_periodic_old) | to_nice_json }}\n"
         mode: "0644"
-      when: ansible_system == "FreeBSD"
+      when: os_name.stdout == "FreeBSD"
 
     - name: FreeBSD — disable zfs-periodic snapshots
       ansible.builtin.command:
@@ -157,4 +162,4 @@
       loop: "{{ autosnap_periodic_enabled | default([]) }}"
       loop_control:
         label: "{{ item.file }} {{ item.var }}"
-      when: ansible_system == "FreeBSD"
+      when: os_name.stdout == "FreeBSD"

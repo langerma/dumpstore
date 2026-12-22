@@ -185,11 +185,18 @@ func (s *Store) AppendRun(id string, rec RunRecord) error {
 	if !ok {
 		return ErrNotFound
 	}
+	prev := t.LastRuns
 	t.LastRuns = append(t.LastRuns, rec)
 	if len(t.LastRuns) > MaxRunHistory {
 		t.LastRuns = t.LastRuns[len(t.LastRuns)-MaxRunHistory:]
 	}
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		// Like every other mutator: memory must not show a run the file
+		// doesn't have (#281).
+		t.LastRuns = prev
+		return err
+	}
+	return nil
 }
 
 func newID() (string, error) {

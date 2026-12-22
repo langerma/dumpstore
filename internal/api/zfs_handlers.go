@@ -929,8 +929,8 @@ func (h *Handler) setDatasetOwnership(ctx context.Context, in struct {
 		return DatasetTaskResult{}, err
 	}
 	mp := props["mountpoint"].Value
-	if !zfs.HasMountpoint(mp) {
-		return DatasetTaskResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("dataset %s has no mountpoint", name))
+	if err := safeMountpoint(name, mp); err != nil {
+		return DatasetTaskResult{}, err
 	}
 
 	recursive := "false"

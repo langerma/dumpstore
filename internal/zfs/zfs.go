@@ -652,6 +652,15 @@ func splitLines(s string) []string {
 // HasMountpoint reports whether mp, a dataset's mountpoint property, is a
 // directory dumpstore can operate on. "none", "-" (volumes, snapshots) and
 // "legacy" (mounted via fstab, not by ZFS) are not paths.
+// DatasetMounted reports whether name is currently mounted.
+func DatasetMounted(name string) (bool, error) {
+	out, err := run("zfs", "get", "-H", "-o", "value", "mounted", name)
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) == "yes", nil
+}
+
 func HasMountpoint(mp string) bool {
 	switch mp {
 	case "", "-", "none", "legacy":

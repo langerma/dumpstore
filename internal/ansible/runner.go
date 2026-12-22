@@ -27,17 +27,6 @@ import (
 // is installed at startup.
 var tracer = otel.Tracer("dumpstore")
 
-// TaskResult holds the raw result fields from a single Ansible task (used by RunAndGetStdout).
-type TaskResult struct {
-	Stdout      string   `json:"stdout"`
-	StdoutLines []string `json:"stdout_lines"`
-	Stderr      string   `json:"stderr"`
-	Msg         string   `json:"msg"`
-	Failed      bool     `json:"failed"`
-	Changed     bool     `json:"changed"`
-	RC          int      `json:"rc"`
-}
-
 // TaskStep is a human-readable summary of one task, suitable for the API response.
 type TaskStep struct {
 	Name   string `json:"name"`
@@ -273,19 +262,4 @@ func readLines(r io.Reader, max int, fn func([]byte)) (skipped int, err error) {
 			return skipped, err
 		}
 	}
-}
-
-// RunAndGetStdout runs a playbook and returns the stdout of the named task.
-// It looks up the task by name in the NDJSON step output.
-func (r *Runner) RunAndGetStdout(ctx context.Context, playbook, taskName string, extraVars map[string]string) (string, error) {
-	out, err := r.Run(ctx, playbook, extraVars)
-	if err != nil {
-		return "", err
-	}
-	for _, s := range out.steps {
-		if s.Name == taskName {
-			return s.Msg, nil
-		}
-	}
-	return "", fmt.Errorf("task %q not found in playbook output", taskName)
 }

@@ -23,4 +23,4 @@
       ansible.builtin.command:
         argv: ["zfs", "rename", "{{ name }}", "{{ new_name }}"]
       register: rename_result
-      changed_when: rename_result.rc == 0
+      changed_when: true
