@@ -85,7 +85,7 @@ func TestRateLimiterExpiryAndPruning(t *testing.T) {
 }
 
 func TestLoginRateLimitedResponse(t *testing.T) {
-	cfg := &Config{Username: "admin"}
+	cfg := &Config{Fields: Fields{Username: "admin"}}
 	rl, _ := fakeClock()
 	h := handleLogin(cfg, NewSessionStore(time.Hour), rl)
 	post := func(accept string) *httptest.ResponseRecorder {

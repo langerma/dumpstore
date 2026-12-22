@@ -40,7 +40,13 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 // and UnprotectedPaths are fixed after load and read directly.
 type Config struct {
 	mu sync.RWMutex
+	Fields
+}
 
+// Fields are the persisted settings. They're embedded in Config, so
+// cfg.Username etc. and the JSON names are unchanged; Persist copies them
+// to roll back a failed write.
+type Fields struct {
 	Username         string   `json:"username"`
 	PasswordHash     string   `json:"password_hash"`
 	SessionTTL       Duration `json:"session_ttl"`
@@ -72,6 +78,24 @@ func (c *Config) Update(fn func(c *Config)) {
 	fn(c)
 }
 
+// Persist applies mutate and writes the whole file to path, all under the
+// write lock, so concurrent changes are serialised and the file always
+// matches memory (#227). dumpstore.conf used to be patched key by key by
+// three playbooks plus Go, with no shared lock — a password change racing
+// a TLS change could lose one of them — and the ACME settings were never
+// written at all. If the write fails, the previous values are restored.
+func (c *Config) Persist(path string, mutate func(c *Config)) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	prev := c.Fields
+	mutate(c)
+	if err := SaveConfig(path, c); err != nil {
+		c.Fields = prev
+		return err
+	}
+	return nil
+}
+
 // defaults fills zero-value fields with sensible defaults.
 func (c *Config) defaults() {
 	if c.Username == "" {
@@ -80,7 +104,9 @@ func (c *Config) defaults() {
 	if c.SessionTTL.Duration == 0 {
 		c.SessionTTL = Duration{24 * time.Hour}
 	}
-	if len(c.UnprotectedPaths) == 0 {
+	// nil means "not set": an explicit [] requires auth everywhere,
+	// including /metrics (#227 — it used to be replaced by the default).
+	if c.UnprotectedPaths == nil {
 		c.UnprotectedPaths = []string{"/metrics"}
 	}
 }

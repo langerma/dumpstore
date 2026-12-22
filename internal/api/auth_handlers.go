@@ -39,26 +39,23 @@ func (h *Handler) changePassword(ctx context.Context, in struct {
 	if err != nil {
 		return TaskResult{}, errors.New("failed to hash password")
 	}
-	out, err := h.runOp(ctx, "auth_set_password.yml", map[string]string{
-		"config_path":   h.configPath,
-		"password_hash": hash,
-	})
-	if err != nil {
-		return TaskResult{}, playbookError(err, out)
-	}
-	// Update in-memory config so subsequent logins use the new hash immediately.
+	// Memory and dumpstore.conf change together (#227): the next login
+	// uses the new hash at once.
 	var username string
-	h.authCfg.Update(func(c *auth.Config) {
+	steps, err := h.persistAuthConfig(ctx, "Write password hash to dumpstore.conf", nil, func(c *auth.Config) {
 		c.PasswordHash = hash
 		username = c.Username
 	})
+	if err != nil {
+		return TaskResult{}, err
+	}
 	// Rotating the password is what an admin does after a suspected
 	// compromise: sessions issued under the old password, a stolen cookie
 	// included, must not outlive it (#271). The caller signs in again too.
 	h.authStore.DeleteAll()
 
 	auditLog(ctx, "auth.change_password", username, nil)
-	return TaskResult{Tasks: out.Steps()}, nil
+	return TaskResult{Tasks: steps}, nil
 }
 
 // ChangePasswordRequest is the PUT /api/v1/auth/password body.
@@ -77,20 +74,17 @@ func (h *Handler) changeUsername(ctx context.Context, in struct {
 	if !reUsername.MatchString(req.Username) {
 		return TaskResult{}, errStatus(http.StatusBadRequest, errors.New("invalid username: use letters, digits, underscores, hyphens, dots; must start with a letter"))
 	}
-	out, err := h.runOp(ctx, "auth_set_username.yml", map[string]string{
-		"config_path": h.configPath,
-		"username":    req.Username,
+	steps, err := h.persistAuthConfig(ctx, "Write username to dumpstore.conf", nil, func(c *auth.Config) {
+		c.Username = req.Username
 	})
 	if err != nil {
-		return TaskResult{}, playbookError(err, out)
+		return TaskResult{}, err
 	}
 	auditLog(ctx, "auth.change_username", req.Username, nil)
 
-	h.authCfg.Update(func(c *auth.Config) { c.Username = req.Username })
-
 	// Invalidate all sessions — the username changed so everyone must re-login.
 	h.authStore.DeleteAll()
-	return TaskResult{Tasks: out.Steps()}, nil
+	return TaskResult{Tasks: steps}, nil
 }
 
 // ChangeUsernameRequest is the PUT /api/v1/auth/username body.

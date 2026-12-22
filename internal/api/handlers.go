@@ -313,6 +313,26 @@ func (h *Handler) runOp(ctx context.Context, playbook string, vars map[string]st
 // runLocal executes argv steps through the in-process ops layer (#115),
 // recording/publishing each step exactly like runOp so the frontend's live
 // op-log works identically to playbook-backed writes.
+// persistAuthConfig applies mutate to the shared auth config and writes
+// dumpstore.conf whole, under the config's lock (#227), and reports the
+// write as op-log step name. On failure the in-memory config is unchanged
+// and the error is a 500 carrying the steps so far plus this one.
+func (h *Handler) persistAuthConfig(ctx context.Context, name string, prior []ansible.TaskStep, mutate func(*auth.Config)) ([]ansible.TaskStep, error) {
+	err := h.authCfg.Persist(h.configPath, mutate)
+	step := ansible.TaskStep{Name: name, Status: "changed"}
+	if err != nil {
+		step.Status, step.Msg = "failed", err.Error()
+	}
+	if h.operations != nil {
+		h.operations.Step(operations.IDFromContext(ctx), step)
+	}
+	steps := append(append([]ansible.TaskStep(nil), prior...), step)
+	if err != nil {
+		return steps, opError(err, steps)
+	}
+	return steps, nil
+}
+
 func (h *Handler) runLocal(ctx context.Context, steps ...ops.Step) (*ops.Result, error) {
 	id := operations.IDFromContext(ctx)
 	return h.ops.Run(ctx, steps, func(step ansible.TaskStep) {

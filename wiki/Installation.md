@@ -151,7 +151,7 @@ If the config file is missing or has no `password_hash`, the service starts but 
 
 ### Config file reference
 
-`/etc/dumpstore/dumpstore.conf` (Linux) / `/usr/local/etc/dumpstore/dumpstore.conf` (FreeBSD), mode `0600`:
+`/etc/dumpstore/dumpstore.conf` (Linux) / `/usr/local/etc/dumpstore/dumpstore.conf` (FreeBSD), mode `0600`. dumpstore owns the file: every change from the UI (password, username, TLS, ACME) rewrites it whole from the running config, so keys it doesn't know are dropped and hand edits only take effect after a restart (#227).
 
 ```json
 {
@@ -169,7 +169,7 @@ If the config file is missing or has no `password_hash`, the service starts but 
 | `password_hash` | — | argon2id hash; set via `--set-password` (bcrypt hashes from before v0.1.13 are rejected — reset them) |
 | `session_ttl` | `24h` | How long a session cookie stays valid |
 | `trusted_proxies` | `[]` | CIDRs whose `X-Remote-User`, `X-Forwarded-For` (login rate limit per client) and `X-Forwarded-Proto` (`Secure` cookie) headers are trusted (#280) |
-| `unprotected_paths` | `["/metrics"]` | Paths that bypass auth (prefix match; requests with `.`/`..` segments, even percent-encoded, are refused). `/metrics` reveals the exact version via `dumpstore_build_info`; set `[]` to require auth (#280) |
+| `unprotected_paths` | `["/metrics"]` | Paths that bypass auth (prefix match; requests with `.`/`..` segments, even percent-encoded, are refused). `/metrics` reveals the exact version via `dumpstore_build_info`; set `[]` to require auth (#280) — only a missing key gets the default (#227) |
 | `tls_enabled` | `false` | Set to `true` by every TLS action in the UI; informational only — HTTPS starts only with `--tls` (see [TLS / HTTPS](#tls--https)) |
 | `tls_cert_path` / `tls_key_path` | — | PEM certificate and key served with `--tls` |
 | `acme_enabled` / `acme_email` / `acme_domain` | — | Read at startup, but currently **not written** by *Let's Encrypt (ACME)* — the UI keeps them in memory only, so *Renew (ACME)* stops working after a restart |
