@@ -418,18 +418,13 @@ func parseAutoSnapProps(m map[string]DatasetProp) AutoSnapshotProps {
 }
 
 // ListAutoSnapshotProps returns com.sun:auto-snapshot* property values for
-// every filesystem and volume in one pair of CLI calls.
+// every filesystem and volume in a single `zfs get`.
 func ListAutoSnapshotProps() (map[string]AutoSnapshotProps, error) {
-	namesOut, err := run("zfs", "list", "-H", "-o", "name", "-t", "filesystem,volume")
-	if err != nil {
-		return nil, err
-	}
-	names := splitLines(namesOut)
-	if len(names) == 0 {
-		return map[string]AutoSnapshotProps{}, nil
-	}
-	args := append([]string{"get", "-H", autoSnapPropList}, names...)
-	out, err := run("zfs", args...)
+	// One `zfs get` over every filesystem and volume, no names: atomic. It
+	// used to be `zfs list` followed by `zfs get <all names>`, and a dataset
+	// renamed or destroyed in between failed the get — and with it the
+	// whole auto-snapshot tick (#224).
+	out, err := run("zfs", "get", "-H", "-t", "filesystem,volume", autoSnapPropList)
 	if err != nil {
 		return nil, err
 	}

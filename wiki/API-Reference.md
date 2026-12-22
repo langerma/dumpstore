@@ -981,7 +981,7 @@ Manages `com.sun:auto-snapshot*` ZFS user properties per dataset. Snapshots are 
 
 #### Default behaviour — important
 
-**The two schedulers select datasets differently.** dumpstore's built-in scheduler is **opt-in**: a dataset is snapshotted in a bucket only when `com.sun:auto-snapshot` is `true` (set or inherited) *and* that bucket's property is a positive keep-count. After a takeover, datasets that were only snapshotted implicitly by the daemon are no longer snapshotted until you set the properties.
+**The two schedulers select datasets differently.** dumpstore's built-in scheduler is **opt-in**: a dataset is snapshotted in a bucket only when `com.sun:auto-snapshot` is `true` (set or inherited) *and* that bucket's property turns it on: a positive keep-count, or `true`, which (as in zfs-auto-snapshot) means the upstream default keep: frequent 4, hourly 24, daily 31, weekly 8, monthly 12 (#224). An unset bucket is off: dumpstore's dialog clears a bucket to turn it off, so it can't follow upstream, where an unset bucket inherits the master switch. Retention keeps the newest N snapshots of the bucket and destroys older ones, never all of them; a keep below 1 destroys nothing. After a takeover, datasets that were only snapshotted implicitly by the daemon are no longer snapshotted until you set the properties.
 
 `zfs-auto-snapshot` (the OS daemon) uses an **opt-out** model: any dataset where `com.sun:auto-snapshot` is **not explicitly set** is snapshotted by default. Setting the property to `false` is how you exclude a dataset.
 

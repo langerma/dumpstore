@@ -20,7 +20,7 @@ dumpstore **manages** ZFS and sharing (SMB, NFS, iSCSI, wsdd, and the local user
 - Per-pool dataset browser with a detail drawer for inline property editing, sharing, permissions (ACLs and the mountpoint's owner), and snapshots
 - Create, rename, and destroy datasets and volumes; per-user/group space usage and quotas; `zfs rewrite` as a background job
 - Snapshot create, clone, diff, and (batch) delete
-- Native auto-snapshot scheduling for `com.sun:auto-snapshot*`, with takeover from / release back to the OS daemon
+- Native auto-snapshot scheduling for `com.sun:auto-snapshot*`, with takeover from / release back to the OS daemon, and buckets set to `true` for zfs-auto-snapshot keep working with its default keep counts
 
 **Replication & jobs**
 - One-shot `zfs send | zfs recv` to a local pool or over SSH, incremental and `--raw`

@@ -75,14 +75,33 @@ func (b Bucket) SnapshotLabel(now time.Time) string {
 	return b.SnapshotPrefix() + now.UTC().Format("2006-01-02-1504")
 }
 
-// keepFromValue parses a per-bucket property value into a positive integer
-// keep-count. Returns (0, false) for empty / "-" / non-numeric / zero values
-// — i.e. the bucket is treated as disabled in those cases.
+// upstreamKeep is zfs-auto-snapshot's keep count per bucket: the --keep= its
+// cron jobs pass (checked on Ubuntu 24.04, zfs-auto-snapshot 1.2.4-2).
+// Upstream, a bucket property of "true" means "on, keep the default".
+var upstreamKeep = map[Bucket]int{
+	BucketFrequent: 4,
+	BucketHourly:   24,
+	BucketDaily:    31,
+	BucketWeekly:   8,
+	BucketMonthly:  12,
+}
+
+// keepFromValue parses bucket b's property value into a keep-count:
+//   - a positive integer N: on, keep N (dumpstore's own convention, see
+//     validAutoSnapValue in internal/api/zfs_handlers.go);
+//   - "true": on, keep upstream's default for the bucket (#224) — datasets
+//     configured for zfs-auto-snapshot kept their snapshots after a
+//     takeover only once this was honoured;
+//   - empty, "-" (unset), "false", zero or anything else: off.
 //
-// This matches dumpstore's existing convention (see validAutoSnapValue in
-// internal/api/zfs_handlers.go): per-bucket values are positive integers,
-// the master `com.sun:auto-snapshot` boolean gates the whole thing.
-func keepFromValue(v string) (int, bool) {
+// Unset stays off even though upstream treats an unset bucket as following
+// the master property: dumpstore's dialog clears a bucket (inherit) to turn
+// it off, so reading unset as "on" would switch on every bucket of every
+// dataset configured through dumpstore.
+func keepFromValue(b Bucket, v string) (int, bool) {
+	if v == "true" {
+		return upstreamKeep[b], true
+	}
 	if v == "" || v == "-" {
 		return 0, false
 	}
