@@ -919,6 +919,14 @@ export function renderSMART() {
   wrap.innerHTML = `<div class="smart-grid">${result.drives.map(renderDriveCard).join('')}</div>`;
 }
 
+// The overall SMART verdict. null: smartctl reports none (USB bridges,
+// VMs) — unknown, not failed (#236).
+function smartVerdictBadge(passed) {
+  if (passed === true) return '<span class="health-badge health-ONLINE">PASSED</span>';
+  if (passed === false) return '<span class="health-badge health-FAULTED">FAILED</span>';
+  return '<span class="health-badge badge-yellow" title="smartctl reports no overall health verdict for this device">UNKNOWN</span>';
+}
+
 function renderDriveCard(d) {
   const tempClass = d.temp_c > 60 ? 'temp-crit' : d.temp_c > 50 ? 'temp-warn' : '';
   const errCount = d.reallocated_sectors + d.pending_sectors + d.uncorrectable_errors
@@ -939,7 +947,7 @@ function renderDriveCard(d) {
       <div class="smart-card-header">
         <span class="smart-device">${esc(d.device)}</span>
         ${d.protocol ? `<span class="proto-badge">${esc(d.protocol)}</span>` : ''}
-        <span class="health-badge ${d.passed ? 'health-ONLINE' : 'health-FAULTED'}">${d.passed ? 'PASSED' : 'FAILED'}</span>
+        ${smartVerdictBadge(d.passed)}
       </div>
       <div class="smart-model">${esc(d.model || '—')}</div>
       ${d.serial ? `<div class="smart-serial">S/N: ${esc(d.serial)}</div>` : ''}

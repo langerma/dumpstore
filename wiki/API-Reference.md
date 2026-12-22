@@ -256,7 +256,7 @@ No pool, dataset or SMART metrics are exported. Only `/api/*` and `/metrics` req
 
 ### GET /api/v1/system/smart
 
-S.M.A.R.T. summary for every device found by `smartctl --scan`, read with `smartctl -j -a <dev>`. Each `smartctl` run is killed after 30 s.
+S.M.A.R.T. summary for every device found by `smartctl --scan`, read with `smartctl -j -a -d <type> <dev>` (the type `--scan` reports, so disks behind a RAID controller such as `megaraid,N` are read individually). Each `smartctl` run is killed after 30 s.
 
 ```json
 {
@@ -284,7 +284,9 @@ S.M.A.R.T. summary for every device found by `smartctl --scan`, read with `smart
 | Field | Notes |
 |-------|-------|
 | `available` | `false` when `smartctl` is not in `PATH` (`drives` is then `null`) |
+| `device` | Device path; disks behind a controller that share one path get the type appended (`/dev/bus/0 [megaraid,1]`) |
 | `protocol` | `ATA`, `SCSI`, or `NVMe` |
+| `passed` | Overall SMART verdict; `null` when smartctl reports none (common for USB bridges and VMs) — unknown, not failed |
 | `temp_c`, `capacity_bytes` | `0` if unknown |
 | `reallocated_sectors` / `pending_sectors` / `uncorrectable_errors` | ATA attributes 5 / 197 / 198 (raw value) |
 | `grown_defects` | SCSI only |
@@ -905,7 +907,7 @@ Remove a cache, log, or spare device via `zpool remove`. zpool itself rejects re
 
 ### GET /api/v1/devices
 
-Returns the physical block devices on the host (Linux: `/sys/block`, skipping loop/ram/zvol/dm pseudo-devices; FreeBSD: `geom disk list`). `in_use_by` carries the pool name when the device currently backs a vdev (best-effort matching: by-id/by-path symlinks resolved, partition suffixes stripped).
+Returns the physical block devices on the host (Linux: `/sys/block`, skipping loop/ram/zvol/dm pseudo-devices; FreeBSD: `geom disk list`). `in_use_by` carries the pool name when the device currently backs a vdev (best-effort matching: by-id/by-path symlinks resolved, FreeBSD GEOM labels such as `gpt/…` and `diskid/…` resolved via `glabel status`, partition and MBR slice suffixes stripped — `ada10` is not a partition of `ada1`). FreeBSD optical drives (`cd0`) are not listed.
 
 ```json
 [

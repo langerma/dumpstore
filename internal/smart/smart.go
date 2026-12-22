@@ -20,7 +20,9 @@ type DriveInfo struct {
 	CapacityBytes uint64 `json:"capacity_bytes"` // 0 if unknown
 	TempC         int    `json:"temp_c"`         // 0 if unknown
 	PowerOnHours  int    `json:"power_on_hours"`
-	Passed        bool   `json:"passed"`
+	// Passed is the overall SMART verdict; null when smartctl reports none
+	// (USB bridges, VMs), which used to read as "failed" (#236).
+	Passed *bool `json:"passed"`
 	// ATA-specific defect counters (SMART attribute IDs 5, 197, 198)
 	ReallocatedSectors  int `json:"reallocated_sectors"`
 	PendingSectors      int `json:"pending_sectors"`
@@ -49,7 +51,7 @@ func Collect() Result {
 	}
 	var drives []DriveInfo
 	for _, dev := range devices {
-		info, err := queryDrive(dev)
+		info, err := queryDrive(dev.name, dev.typ)
 		if err != nil {
 			continue
 		}
@@ -61,7 +63,12 @@ func Collect() Result {
 	return Result{Available: true, Drives: drives}
 }
 
-func scanDevices() ([]string, error) {
+// scanned is one `smartctl --scan` entry. typ is the -d device type it
+// reports (sat, nvme, megaraid,N, …); disks behind a RAID controller share
+// one name (/dev/bus/0) and differ only by type, so it must be passed back.
+type scanned struct{ name, typ string }
+
+func scanDevices() ([]scanned, error) {
 	out, err := runSmartctl("--scan")
 	if err != nil || len(out) == 0 {
 		return nil, fmt.Errorf("smartctl --scan failed")
@@ -69,14 +76,15 @@ func scanDevices() ([]string, error) {
 	var scan struct {
 		Devices []struct {
 			Name string `json:"name"`
+			Type string `json:"type"`
 		} `json:"devices"`
 	}
 	if err := json.Unmarshal(trimToJSON(out), &scan); err != nil {
 		return nil, err
 	}
-	devs := make([]string, 0, len(scan.Devices))
+	devs := make([]scanned, 0, len(scan.Devices))
 	for _, d := range scan.Devices {
-		devs = append(devs, d.Name)
+		devs = append(devs, scanned{d.Name, d.Type})
 	}
 	return devs, nil
 }
@@ -98,7 +106,7 @@ type rawDrive struct {
 	PowerOnTime struct {
 		Hours int `json:"hours"`
 	} `json:"power_on_time"`
-	SmartStatus struct {
+	SmartStatus *struct {
 		Passed bool `json:"passed"`
 	} `json:"smart_status"`
 	AtaSmartAttributes struct {
@@ -115,8 +123,12 @@ type rawDrive struct {
 	} `json:"nvme_smart_health_information_log"`
 }
 
-func queryDrive(device string) (DriveInfo, error) {
-	out, err := runSmartctl("-a", device)
+func queryDrive(device, typ string) (DriveInfo, error) {
+	args := []string{"-a", device}
+	if typ != "" {
+		args = []string{"-a", "-d", typ, device}
+	}
+	out, err := runSmartctl(args...)
 	// smartctl uses exit code as a bitmask of warnings; non-zero is not always fatal.
 	// Parse if we got output.
 	if len(out) == 0 {
@@ -134,9 +146,17 @@ func queryDrive(device string) (DriveInfo, error) {
 		CapacityBytes: raw.UserCapacity.Bytes,
 		TempC:         raw.Temperature.Current,
 		PowerOnHours:  raw.PowerOnTime.Hours,
-		Passed:        raw.SmartStatus.Passed,
 		GrownDefects:  raw.ScsiGrownDefectList,
 		MediaErrors:   raw.NvmeSmartHealth.MediaErrors,
+	}
+	if raw.SmartStatus != nil {
+		passed := raw.SmartStatus.Passed
+		info.Passed = &passed
+	}
+	// Disks behind a controller share a device name; the type tells them
+	// apart (#236).
+	if strings.Contains(typ, ",") {
+		info.Device = device + " [" + typ + "]"
 	}
 	for _, attr := range raw.AtaSmartAttributes.Table {
 		switch attr.ID {
