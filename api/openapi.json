@@ -301,6 +301,10 @@
           "size_bytes": {
             "minimum": 0,
             "type": "integer"
+          },
+          "system_use": {
+            "description": "Why the OS is using the device outside ZFS: mounted filesystems, swap, or a holder such as LVM, md or dm-crypt (Linux) or a GEOM class such as ELI or MIRROR (FreeBSD). Disk pickers don't offer it (#320)",
+            "type": "string"
           }
         },
         "required": [

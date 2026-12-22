@@ -1136,6 +1136,8 @@ Remove a cache, log, or spare device, or a top-level special/dedup/data vdev (e.
 
 Returns the physical block devices on the host (Linux: `/sys/block`, skipping loop/ram/zvol/dm pseudo-devices; FreeBSD: `geom disk list`). `in_use_by` carries the pool name when the device currently backs a vdev (best-effort matching: by-id/by-path symlinks resolved, FreeBSD GEOM labels such as `gpt/…` and `diskid/…` resolved via `glabel status`, partition and MBR slice suffixes stripped — `ada10` is not a partition of `ada1`). FreeBSD optical drives (`cd0`) are not listed.
 
+`system_use` (omitted when empty) says what the OS uses a device for outside ZFS, so the disk pickers don't offer it (#320): `mounted at /, /boot`, `swap`, or `held by <holder>`. On Linux, mounts are matched by device number from `/proc/self/mountinfo`, swap comes from `/proc/swaps`, and holders (LVM and dm-crypt mappings by their device-mapper name, md, bcache) from `/sys/block/*/holders`. On FreeBSD it comes from `geom -t`: a mounted filesystem (`mounted msdosfs on gpt/efiboot0`), `swap`, or any other GEOM class above the disk (`used by GEOM ELI`, `MIRROR`, …). A device can carry both `in_use_by` and `system_use` (a FreeBSD boot disk with `zroot`, EFI and swap partitions).
+
 ```json
 [
   { "name": "sdb", "path": "/dev/sdb", "size_bytes": 4000787030016, "model": "WDC WD40EFRX", "in_use_by": "tank" },

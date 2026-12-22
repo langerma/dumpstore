@@ -13,12 +13,14 @@ import (
 
 // getDevices handles GET /api/v1/devices
 // Returns the physical block devices on this host, with in_use_by set to the
-// pool name for devices that currently back a vdev (best-effort matching).
+// pool name for devices that currently back a vdev (best-effort matching)
+// and system_use naming what the OS uses a device for outside ZFS (#320).
 func (h *Handler) getDevices(context.Context, struct{}) ([]blockdev.Device, error) {
 	devs, err := blockdev.List(runtime.GOOS)
 	if err != nil {
 		return nil, fmt.Errorf("listing block devices: %w", err)
 	}
+	blockdev.MarkSystemUse(runtime.GOOS, devs)
 	if statuses, err := zfs.PoolStatuses(); err == nil {
 		vdevByPool := make(map[string]string)
 		for _, st := range statuses {

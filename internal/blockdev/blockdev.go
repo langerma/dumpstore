@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ type Device struct {
 	SizeBytes uint64 `json:"size_bytes"` // capacity in bytes
 	Model     string `json:"model"`      // hardware model string, if known
 	InUseBy   string `json:"in_use_by"`  // pool name when the device backs a vdev, "" otherwise
+	SystemUse string `json:"system_use,omitempty" doc:"Why the OS is using the device outside ZFS: mounted filesystems, swap, or a holder such as LVM, md or dm-crypt (Linux) or a GEOM class such as ELI or MIRROR (FreeBSD). Disk pickers don't offer it (#320)"`
 }
 
 // List returns the physical block devices visible on this host.
@@ -214,6 +216,216 @@ func parseGlabelStatus(out string) map[string]string {
 		m[f[0]] = f[2]
 	}
 	return m
+}
+
+// MarkSystemUse fills SystemUse on every device the OS is using outside ZFS
+// (#320): a disk holding the root filesystem, /boot or swap must never be
+// offered as a pool candidate. Pool membership stays MarkInUse's job.
+// Best effort: when the sources can't be read, nothing is marked.
+func MarkSystemUse(goos string, devs []Device) {
+	var uses map[string][]string
+	if goos == "freebsd" {
+		out, err := run("geom", "-t")
+		if err != nil {
+			return
+		}
+		uses = parseGeomTree(out)
+	} else {
+		mountinfo, _ := os.ReadFile("/proc/self/mountinfo")
+		swaps, _ := os.ReadFile("/proc/swaps")
+		uses = linuxSystemUse("/sys", string(mountinfo), string(swaps))
+	}
+	for i := range devs {
+		if u := uses[devs[i].Name]; len(u) > 0 {
+			devs[i].SystemUse = strings.Join(u, "; ")
+		}
+	}
+}
+
+// linuxSystemUse maps each disk under sysRoot/block to what uses it or its
+// partitions: mounts (matched by major:minor, so /dev/mapper, by-uuid and
+// extended device numbers need no name resolution), swap, and holders
+// (device-mapper, md, bcache). ZFS registers no holders, so pool members
+// don't show up here.
+func linuxSystemUse(sysRoot, mountinfo, swaps string) map[string][]string {
+	mounts := parseMountinfo(mountinfo)
+	swapNodes := map[string]bool{}
+	for _, p := range parseSwaps(swaps) {
+		if target, err := filepath.EvalSymlinks(p); err == nil {
+			p = target
+		}
+		swapNodes[filepath.Base(p)] = true
+	}
+	entries, err := os.ReadDir(filepath.Join(sysRoot, "block"))
+	if err != nil {
+		return nil
+	}
+	uses := map[string][]string{}
+	for _, e := range entries {
+		disk := e.Name()
+		if skipLinuxDev.MatchString(disk) {
+			continue
+		}
+		var mps, holders []string
+		swap := false
+		for _, node := range linuxNodes(sysRoot, disk) {
+			dir := filepath.Join(sysRoot, "block", disk)
+			if node != disk {
+				dir = filepath.Join(dir, node)
+			}
+			if b, err := os.ReadFile(filepath.Join(dir, "dev")); err == nil {
+				mps = append(mps, mounts[strings.TrimSpace(string(b))]...)
+			}
+			swap = swap || swapNodes[node]
+			hs, _ := os.ReadDir(filepath.Join(dir, "holders"))
+			for _, h := range hs {
+				holders = append(holders, holderName(sysRoot, h.Name()))
+			}
+		}
+		var u []string
+		slices.Sort(mps)
+		if mps = slices.Compact(mps); len(mps) > 0 {
+			u = append(u, "mounted at "+strings.Join(mps, ", "))
+		}
+		if swap {
+			u = append(u, "swap")
+		}
+		if len(holders) > 0 {
+			u = append(u, "held by "+strings.Join(holders, ", "))
+		}
+		if len(u) > 0 {
+			uses[disk] = u
+		}
+	}
+	return uses
+}
+
+// linuxNodes returns the disk and its partitions (sysfs subdirectories named
+// after the disk that have a dev file: vda1, nvme0n1p2, mmcblk0p1).
+func linuxNodes(sysRoot, disk string) []string {
+	nodes := []string{disk}
+	entries, _ := os.ReadDir(filepath.Join(sysRoot, "block", disk))
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), disk) {
+			if _, err := os.Stat(filepath.Join(sysRoot, "block", disk, e.Name(), "dev")); err == nil {
+				nodes = append(nodes, e.Name())
+			}
+		}
+	}
+	return nodes
+}
+
+// holderName names a holder device: the device-mapper name (an LVM volume
+// "vg-lv", a dm-crypt mapping) when it has one, else the kernel name (md0).
+func holderName(sysRoot, holder string) string {
+	if b, err := os.ReadFile(filepath.Join(sysRoot, "block", holder, "dm", "name")); err == nil {
+		if name := strings.TrimSpace(string(b)); name != "" {
+			return name
+		}
+	}
+	return holder
+}
+
+// parseMountinfo maps "major:minor" to the mount points of that device, from
+// /proc/self/mountinfo ("36 1 253:1 / / rw,relatime shared:1 - ext4 …").
+// Mount points are octal-escaped (\040 for a space).
+func parseMountinfo(out string) map[string][]string {
+	m := map[string][]string{}
+	for line := range strings.SplitSeq(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 5 {
+			continue
+		}
+		m[f[2]] = append(m[f[2]], unescapeOctal(f[4]))
+	}
+	return m
+}
+
+// unescapeOctal decodes the \ooo escapes the kernel uses in mountinfo and
+// /proc/swaps (\040 for a space).
+func unescapeOctal(s string) string {
+	if strings.IndexByte(s, '\\') < 0 {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+4 <= len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+4], 8, 8); err == nil {
+				b.WriteByte(byte(v))
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+// parseSwaps returns the active swap paths from /proc/swaps:
+//
+//	Filename        Type       Size     Used  Priority
+//	/dev/vdc        partition  1048572  0     -2
+func parseSwaps(out string) []string {
+	var paths []string
+	for line := range strings.SplitSeq(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 || f[0] == "Filename" {
+			continue
+		}
+		paths = append(paths, unescapeOctal(f[0]))
+	}
+	return paths
+}
+
+// geomPlumbing are the GEOM classes that only describe a disk's layout. Any
+// other class below a disk (VFS for a mounted filesystem, SWAP, ELI, MIRROR,
+// …) means the OS uses it; ZFS::VDEV is pool membership, MarkInUse's job.
+var geomPlumbing = map[string]bool{"DISK": true, "DEV": true, "PART": true, "LABEL": true, "ZFS::VDEV": true}
+
+// parseGeomTree maps each disk to what uses it, from FreeBSD's `geom -t`:
+//
+//	Geom                         Class      Provider
+//	vtbd0                        DISK       vtbd0
+//	  vtbd0                      PART       vtbd0p1
+//	    vtbd0p1                  LABEL      gpt/efiboot0
+//	      msdosfs.gpt/efiboot0   VFS
+//	      swap                   SWAP
+func parseGeomTree(out string) map[string][]string {
+	uses := map[string][]string{}
+	seen := map[string]bool{}
+	disk := ""
+	for line := range strings.SplitSeq(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 || f[0] == "Geom" {
+			continue
+		}
+		name, class := f[0], f[1]
+		if !strings.HasPrefix(line, " ") {
+			disk = ""
+			if class == "DISK" && !reOptical.MatchString(name) {
+				disk = name
+			}
+			continue
+		}
+		if disk == "" || geomPlumbing[class] {
+			continue
+		}
+		var use string
+		switch class {
+		case "VFS":
+			fs, provider, _ := strings.Cut(name, ".")
+			use = "mounted " + fs + " on " + provider
+		case "SWAP":
+			use = "swap"
+		default:
+			use = "used by GEOM " + class
+		}
+		if key := disk + "\x00" + use; !seen[key] {
+			seen[key] = true
+			uses[disk] = append(uses[disk], use)
+		}
+	}
+	return uses
 }
 
 // run executes a command with a timeout and returns its stdout.
