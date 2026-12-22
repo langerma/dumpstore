@@ -64,7 +64,7 @@ func TestPruneBucket(t *testing.T) {
 		h + "1000", h + "1100",
 		"tank/data@zfs-auto-snap_daily-2026-05-24-0000", // other bucket
 		h + "1200",
-		"tank/data@manual",                                    // not auto-snapshot
+		"tank/data@manual", // not auto-snapshot
 		"tank/data/child@zfs-auto-snap_hourly-2026-05-24-0900", // child dataset
 		h + "1300",
 	}
@@ -151,4 +151,3 @@ func TestProcessBucketUpstreamTrue(t *testing.T) {
 		t.Fatalf("snapshot.query published %v, want the snapshot list", v)
 	}
 }
-

@@ -121,3 +121,9 @@ A quick `grep -n '<id>' static/index.html` and `grep -n 'function <cb>' static/a
 1. Something must wait for it: a `sync.WaitGroup` plus a bounded `Wait(d)` that shutdown calls (`replication.Runner.Wait`, called in `main` after `jobMgr.Shutdown`). Otherwise process exit races the work.
 2. Tests that cancel the context must wait too, before their temp dirs and fakes are torn down. Register the wait with `t.Cleanup` *after* the fakes it depends on, so it runs first (`runCtx` in `internal/replication/runner_test.go`).
 3. Stress the package before pushing: `go test -race -count=40 ./internal/<pkg>/`. A single local pass says nothing about a timing-dependent cleanup race.
+
+## 12. A local gate must see the files CI will see, committed or not
+
+**Mistake:** #283's `make fmt-check` listed files with `git ls-files '*.go'`, which skips untracked files. A new, not yet committed `prune_test.go` (#224) was therefore never format-checked by the local `make ci`, which passed; after the commit, CI's `build-and-test` failed on it within seconds.
+
+**Rule:** any gate that enumerates files must include untracked ones (`git ls-files --cached --others --exclude-standard`), because `make ci` is run *before* the commit by design. When a CI check fails that passed locally, first ask what CI saw that the local run didn't — here, a file's tracked state; in lesson 10, the Go version (`GOTOOLCHAIN=go<go.mod version> make ci-go` reproduces CI's toolchain).
