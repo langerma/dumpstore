@@ -98,8 +98,8 @@ func TestReadEndpoints(t *testing.T) {
 		}},
 		{"/api/v1/pools/importable", func(t *testing.T, b []byte) { decode[arr](t, b) }},
 		{"/api/v1/pools/scrub-schedules", func(t *testing.T, b []byte) {
-			if _, ok := decode[obj](t, b)["mode"]; !ok {
-				t.Errorf("scrub-schedules missing mode: %s", b)
+			if _, ok := decode[obj](t, b)["os"]; !ok {
+				t.Errorf("scrub-schedules missing os: %s", b)
 			}
 		}},
 		{"/api/v1/auto-snapshot/schedules", func(t *testing.T, b []byte) {

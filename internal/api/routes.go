@@ -211,9 +211,12 @@ func (h *Handler) RegisterRoutes(reg *apispec.Registry) {
 	handle(reg, route("POST /api/v1/pools/{pool}/devices/{device}/online", "pools.devices.online", "Bring a device online", fails(http.StatusBadRequest)), h.onlineDevice)
 	handle(reg, route("POST /api/v1/pools/{pool}/scrub", "pools.scrub.start", "Start a scrub", fails(http.StatusBadRequest)), h.startScrub)
 	handle(reg, route("DELETE /api/v1/pools/{pool}/scrub", "pools.scrub.cancel", "Cancel a running scrub", fails(http.StatusBadRequest)), h.cancelScrub)
-	handle(reg, route("GET /api/v1/pools/scrub-schedules", "pools.scrub.listSchedules", "Periodic scrub schedules"), h.listScrubSchedules)
-	handle(reg, route("PUT /api/v1/pools/{pool}/scrub-schedule", "pools.scrub.setSchedule", "Set a pool's scrub schedule", fails(http.StatusBadRequest)), h.setScrubSchedule)
-	handle(reg, route("DELETE /api/v1/pools/{pool}/scrub-schedule", "pools.scrub.removeSchedule", "Remove a pool's scrub schedule", fails(http.StatusBadRequest)), h.deleteScrubSchedule)
+	handle(reg, route("GET /api/v1/pools/scrub-schedules", "pools.scrub.listSchedules", "Scrub schedules and the OS's own scrub job",
+		describe("dumpstore's per-pool schedules (run by its own scheduler) and, read-only, which pools the OS job (zfsutils-linux or periodic(8)) scrubs.")), h.listScrubSchedules)
+	handle(reg, route("PUT /api/v1/pools/{pool}/scrub-schedule", "pools.scrub.setSchedule", "Set a pool's scrub schedule", fails(http.StatusBadRequest, http.StatusNotFound),
+		describe("Cron schedule in the server's local time. On Debian/Ubuntu the pool is excluded from the zfsutils monthly scrub (org.debian:periodic-scrub=disable) so it isn't scrubbed twice.")), h.setScrubSchedule)
+	handle(reg, route("DELETE /api/v1/pools/{pool}/scrub-schedule", "pools.scrub.removeSchedule", "Remove a pool's scrub schedule", fails(http.StatusBadRequest, http.StatusNotFound),
+		describe("Restores org.debian:periodic-scrub to its value before the schedule was set.")), h.deleteScrubSchedule)
 	handle(reg, route("GET /api/v1/devices", "devices.list", "Block devices, with pool membership"), h.getDevices)
 
 	// Datasets

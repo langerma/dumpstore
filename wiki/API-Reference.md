@@ -946,32 +946,42 @@ Cancel a running scrub on the named pool. Returns task steps (runs in-process, n
 
 ### GET /api/v1/pools/scrub-schedules
 
-Returns the current periodic scrub configuration for all pools.
+dumpstore's own per-pool scrub schedules, and the operating system's scrub job read-only (#223).
 
 ```json
 {
-  "mode": "zfsutils",
   "schedules": [
-    { "pool": "tank" }
-  ]
+    { "pool": "tank", "schedule": "0 3 * * 0", "debian_periodic_scrub_before": "-",
+      "last_run": "2026-12-20T03:00:00Z", "last_status": "started" }
+  ],
+  "os": {
+    "mechanism": "zfsutils",
+    "active": true,
+    "description": "zfsutils-linux scrubs every healthy pool on the second Sunday of the month, except pools whose org.debian:periodic-scrub is \"disable\".",
+    "pools": ["backup"]
+  }
 }
 ```
 
-`mode` is `"zfsutils"` on Linux (managed via `ZFS_SCRUB_POOLS` in `/etc/default/zfs`) or `"periodic"` on FreeBSD (managed via `daily_scrub_zfs_pools` in `/etc/periodic.conf`). On FreeBSD, `threshold_days` is also returned (default 35). An empty `schedules` array means all pools are scrubbed by the platform default.
+Schedules run on dumpstore's built-in scheduler (the one auto-snapshot and replication use): at each fire it runs `zpool scrub <pool>` unless a scrub is already in progress (`last_status` `skipped`); `failed` comes with `last_error`. They are stored in `scrub-schedules.json` in the state directory.
+
+`os` is the OS job, which dumpstore never configures: `mechanism` is `zfsutils` (Debian/Ubuntu's monthly cron job, per-pool switch `org.debian:periodic-scrub`), `periodic` (FreeBSD's `periodic(8)`, settings resolved like `periodic` does: `/etc/defaults/periodic.conf` plus `periodic.conf` and `periodic.conf.local`) or `none`. `pools` lists the existing pools it scrubs.
 
 ### PUT /api/v1/pools/{pool}/scrub-schedule
 
-Add a pool to the periodic scrub schedule. On FreeBSD, an optional `threshold_days` body field sets how many days must elapse before a scrub is triggered.
+Create or replace the pool's schedule.
 
 ```json
-{ "threshold_days": 35 }
+{ "schedule": "0 3 * * 0" }
 ```
 
-Returns Ansible task steps.
+`schedule` is a 5-field cron expression in the server's local time (same syntax as replication tasks). `400` for an invalid expression or pool name, `404` if the pool doesn't exist. On Debian/Ubuntu, if the zfsutils job would also scrub the pool, it sets `org.debian:periodic-scrub=disable` on the pool's root dataset so the pool isn't scrubbed twice, and remembers the previous value (`debian_periodic_scrub_before`). On FreeBSD the periodic job is left alone; turn it off in `/etc/periodic.conf` (`daily_scrub_zfs_enable="NO"`) if it overlaps.
 
 ### DELETE /api/v1/pools/{pool}/scrub-schedule
 
-Remove a pool from the periodic scrub schedule. Returns Ansible task steps.
+Remove the pool's schedule and restore `org.debian:periodic-scrub` to its previous value (`zfs inherit` if it was unset). `404` if the pool has no schedule.
+
+**Upgrading from versions before #223:** they wrote `ZFS_SCRUB_POOLS` into `/etc/default/zfs` (which Debian/Ubuntu's job never read) and `daily_scrub_zfs_pools`/`daily_scrub_zfs_default_threshold` into `/etc/periodic.conf`. Those lines are left in place; remove them by hand if you no longer want them. Schedules from those versions aren't carried over: set them again in the UI.
 
 ---
 

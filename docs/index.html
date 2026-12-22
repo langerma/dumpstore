@@ -505,7 +505,7 @@
           <span class="pool-name">scrub management</span>
           <span class="health-badge badge-blue">scrub</span>
         </div>
-        <p>Trigger and cancel pool scrubs. Last scrub time, status, and progress shown per pool.</p>
+        <p>Trigger and cancel pool scrubs. Last scrub time, status, and progress shown per pool. Per-pool scrub schedules (weekly, monthly or any cron expression) run on dumpstore's own scheduler; the OS's scrub job is shown read-only, and on Debian/Ubuntu a scheduled pool is excluded from it so it isn't scrubbed twice.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">

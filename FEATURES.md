@@ -88,7 +88,6 @@
 
 | Bug                                                                                         | Priority | Issue                                                   | Notes                                                                                                   |
 |---------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
-| Scrub schedules ineffective on Debian/Ubuntu, "all pools" after removal on FreeBSD | Medium | [#223](https://github.com/langerma/dumpstore/issues/223) | Also patches shared OS files (ownership violation) |
 | Linux iSCSI: no rollback, CHAP likely broken, backstore name collisions | Medium | [#230](https://github.com/langerma/dumpstore/issues/230) | Fedora saveconfig path |
 | Let's Encrypt certificates cannot be renewed from dumpstore | Medium | [#190](https://github.com/langerma/dumpstore/issues/190) | TLS-ALPN-01 needs port 443; no timer; cert loaded once (ACME settings are persisted since #227) |
 | Same-host proxy: `trusted_proxies: ["127.0.0.1/32"]` trusts every local user's `X-Remote-User` | Medium | [#212](https://github.com/langerma/dumpstore/issues/212) | Any local process can impersonate the admin; fixed by socket-scoped trust in #212. Until then: proxy on another host, or no shared shell access |

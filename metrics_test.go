@@ -110,7 +110,7 @@ func TestMetricsCompat(t *testing.T) {
 		t.Fatalf("Init: %v", err)
 	}
 
-	h := api.NewHandler(ansible.NewRunner(t.TempDir()), "test", broker.New(), nil, nil, nil, nil, nil, "")
+	h := api.NewHandler(ansible.NewRunner(t.TempDir()), "test", broker.New(), nil, nil, nil, nil, nil, nil, "")
 	h.SetMetricsHandler(p.MetricsHandler)
 
 	api.RecordHTTP("GET", "/api/v1/datasets/{name}", 200, 3*time.Millisecond)

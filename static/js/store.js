@@ -26,9 +26,8 @@ export const state = {
   aclStatus: {},
   hideSystemUsers: true,
   hideSystemGroups: true,
-  scrubSchedules: {},      // pool name → ScrubSchedule
-  scrubScheduleMode: 'zfsutils', // "zfsutils" | "periodic" — the server's ScrubScheduleMode values
-  scrubThresholdDays: 35,       // FreeBSD periodic threshold (global)
+  scrubSchedules: {},      // pool name → dumpstore's scrub schedule {pool, schedule, last_run, last_status, last_error}
+  scrubOS: null,           // the OS's own scrub job, read-only: {mechanism, active, description, pools}
   autoSnapshot: {},             // dataset name → AutoSnapshotProps
   selectedSnaps: new Set(),     // full snapshot names checked for batch delete
   collapsedSnapGroups: new Set(), // dataset names whose snapshot group is collapsed

@@ -146,6 +146,7 @@ The service lifecycle (unit file, enable/disable) stays with the OS. dumpstore o
 | NFS | ✅ via ZFS | ZFS `sharenfs` property (ZFS manages `/etc/exports`) |
 | iSCSI (FreeBSD) | ✅ full | `/etc/ctl.conf` — rendered from `internal/iscsi/ctl.conf.tmpl`, init gate `POST /api/v1/iscsi/init` (backup `ctl.conf.pre-dumpstore`) |
 | iSCSI (Linux) | ✅ via CLI | `targetcli saveconfig` |
+| Scrub schedules | ✅ full | dumpstore's state (`scrub-schedules.json`), run by `internal/scrub` on the built-in scheduler; `/etc/default/zfs` and `periodic.conf` are never written, only read (#223) |
 | TLS / auth settings | ✅ full | `dumpstore.conf` — written whole by Go (`auth.Config.Persist`) under the config lock; no playbook patches it (#227) |
 | Users/Groups | — | OS is source of truth (`useradd`/`groupadd`) |
 
@@ -165,7 +166,7 @@ Idempotent mutations of config files, service state, and OS-managed resources (s
 **Data-plane writes → `internal/jobs` manager (direct exec)**
 Long-running streaming operations like `zfs send | zfs recv` use `exec.Command` via `internal/jobs.Manager`, not Ansible. They can run for hours, far past any reasonable HTTP timeout, and need fire-and-forget dispatch with separate cancellation and durable status tracking. Ansible's request/response model and idempotency aren't a fit. The manager has two entry points: `Run(ctx, type, argv)` for single-process jobs, and `RunPipeline(ctx, type, left, right)` for two-process pipelines wired with an `os.Pipe` (no shell — keeps the runtime free of any `bash`/`dash`/`pipefail` portability concerns). Children are spawned in their own process group; cancel signals the whole group. The manager captures bounded stdout/stderr tails, persists job records under `internal/platform.StateDir(goos) + "/jobs"`, marks any job that was running at shutdown as `interrupted`, and publishes `jobs.update` SSE events on every state change.
 
-Do not change this split without a good reason — the ops side keeps single-shot commands free of Python startup overhead and validator duplication; the Ansible side stays only where config-file rendering/service orchestration genuinely helps; the jobs side keeps long transfers from blocking HTTP. Ansible is a hard runtime dependency: `main.go` refuses to start without `ansible-playbook`, and the config/OS-resource features (SMB, users/groups, TLS, ACLs, dataset create/destroy/rename/property playbooks, scrub schedules, service control) use it.
+Do not change this split without a good reason — the ops side keeps single-shot commands free of Python startup overhead and validator duplication; the Ansible side stays only where config-file rendering/service orchestration genuinely helps; the jobs side keeps long transfers from blocking HTTP. Ansible is a hard runtime dependency: `main.go` refuses to start without `ansible-playbook`, and the config/OS-resource features (SMB, users/groups, TLS, ACLs, dataset create/destroy/rename/property playbooks, service control) use it.
 
 ### Adding a new operation
 
@@ -276,6 +277,7 @@ Do not change this split without a good reason — the ops side keeps single-sho
 | `internal/jobs/manager.go` | Background job manager (`Run`/`RunPipeline`, process groups, persisted records, `jobs.update` SSE) |
 | `internal/replication/` | Scheduled send/recv tasks: holds, incremental base selection, task store; prunes target and source after each successful run, on the source only the task's own snapshots (`dumpstore-repl-<task id>-YYYY-MM-DD_HH-MM-SS`, #221) |
 | `internal/autosnap/`, `internal/scheduler/` | Native `com.sun:auto-snapshot*` execution and daemon takeover; 5-field cron parser and ticker |
+| `internal/scrub/` | Per-pool scrub schedules (#223): store in the state dir, runner on the built-in scheduler (`zpool scrub`, skipped while one runs), read-only detection of the OS scrub job (zfsutils-linux / `periodic(8)`) |
 | `internal/smb/` | Owned `smb.conf` and wsdd options: parse, render from templates (`smb.conf.tmpl`, `wsdd.default.tmpl`), usershare file reader |
 | `internal/schema/`, `internal/platform/` | Dataset property metadata (writes `playbooks/vars/zfs_allowed_values.yml` at startup); OS-specific config/state paths |
 | `internal/smart/smart.go` | `Collect` — calls `smartctl` for disk health data |

@@ -25,6 +25,7 @@ import (
 	"dumpstore/internal/ops"
 	"dumpstore/internal/replication"
 	"dumpstore/internal/schema"
+	"dumpstore/internal/scrub"
 	"dumpstore/internal/system"
 	"dumpstore/internal/zfs"
 )
@@ -255,6 +256,7 @@ type Handler struct {
 	jobs       *jobs.Manager
 	repl       *replication.Runner
 	autosnap   *autosnap.Runner
+	scrub      *scrub.Runner
 	userMu     sync.Mutex // serialises user/group write ops to avoid /etc/group lock contention
 	smbMu      sync.Mutex // serialises smb.conf read-modify-write cycles
 	refMu      sync.Mutex // serialises dataset destroy/rename/re-mount against adding references to datasets (#183); taken before smbMu and iscsiMu
@@ -267,7 +269,7 @@ type Handler struct {
 }
 
 // NewHandler creates a Handler with the given dependencies.
-func NewHandler(runner *ansible.Runner, version string, b *broker.Broker, jm *jobs.Manager, repl *replication.Runner, autosnap *autosnap.Runner, authCfg *auth.Config, authStore *auth.SessionStore, configPath string) *Handler {
+func NewHandler(runner *ansible.Runner, version string, b *broker.Broker, jm *jobs.Manager, repl *replication.Runner, autosnap *autosnap.Runner, scrubRunner *scrub.Runner, authCfg *auth.Config, authStore *auth.SessionStore, configPath string) *Handler {
 	registerRuntimeMetrics(version)
 	return &Handler{
 		runner:     runner,
@@ -278,6 +280,7 @@ func NewHandler(runner *ansible.Runner, version string, b *broker.Broker, jm *jo
 		jobs:       jm,
 		repl:       repl,
 		autosnap:   autosnap,
+		scrub:      scrubRunner,
 		authCfg:    authCfg,
 		authStore:  authStore,
 		configPath: configPath,
@@ -319,6 +322,16 @@ func (h *Handler) runOp(ctx context.Context, playbook string, vars map[string]st
 // and the error is a 500 carrying the steps so far plus this one.
 func (h *Handler) persistAuthConfig(ctx context.Context, name string, prior []ansible.TaskStep, mutate func(*auth.Config)) ([]ansible.TaskStep, error) {
 	err := h.authCfg.Persist(h.configPath, mutate)
+	steps := append(append([]ansible.TaskStep(nil), prior...), h.recordStep(ctx, name, err))
+	if err != nil {
+		return steps, opError(err, steps)
+	}
+	return steps, nil
+}
+
+// recordStep reports a step done in Go (not by a playbook or a command) in
+// the op-log: "changed", or "failed" with err.
+func (h *Handler) recordStep(ctx context.Context, name string, err error) ansible.TaskStep {
 	step := ansible.TaskStep{Name: name, Status: "changed"}
 	if err != nil {
 		step.Status, step.Msg = "failed", err.Error()
@@ -326,11 +339,21 @@ func (h *Handler) persistAuthConfig(ctx context.Context, name string, prior []an
 	if h.operations != nil {
 		h.operations.Step(operations.IDFromContext(ctx), step)
 	}
-	steps := append(append([]ansible.TaskStep(nil), prior...), step)
+	return step
+}
+
+// poolExists reports whether a pool of that name is imported.
+func poolExists(name string) (bool, error) {
+	pools, err := zfs.ListPools()
 	if err != nil {
-		return steps, opError(err, steps)
+		return false, err
 	}
-	return steps, nil
+	for _, p := range pools {
+		if p.Name == name {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (h *Handler) runLocal(ctx context.Context, steps ...ops.Step) (*ops.Result, error) {

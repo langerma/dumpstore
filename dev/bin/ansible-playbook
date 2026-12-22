@@ -13,6 +13,11 @@
 # runner, so a format change on either side fails the build.
 set -u
 
+# `ansible-playbook --version` (the Sysinfo card) gets a version line, not a run.
+for arg in "$@"; do
+  [ "$arg" = "--version" ] && { echo "ansible-playbook [core dev-stub]"; exit 0; }
+done
+
 # The playbook is the .yml argument; "@<file>.yml" is the --extra-vars file.
 playbook=""
 for arg in "$@"; do

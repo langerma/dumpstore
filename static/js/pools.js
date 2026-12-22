@@ -1,5 +1,5 @@
 import { state, storeSet, storeBatch } from './store.js';
-import { api, delegate, esc, fmtBytes, fmtPct, fmtNum, fmtHours, fmtUptime, fmtSpeed, startOp, toast, v1 } from './utils.js';
+import { api, delegate, esc, fmtBytes, fmtPct, fmtNum, fmtHours, fmtUptime, fmtSpeed, refetch, startOp, toast, v1 } from './utils.js';
 import { loadAll } from './loader.js';
 
 // ── Render: System info ────────────────────────────────────────────────────────
@@ -165,9 +165,7 @@ export function renderPools() {
       ? `<div class="pool-scan">${esc(detail.scan)}</div>`
       : '';
 
-    const sched = state.scrubSchedules[p.name];
-    const allDefault = Object.keys(state.scrubSchedules).length === 0;
-    const badgeText = fmtScrubScheduleBadge(state.scrubScheduleMode, !!sched, allDefault, state.scrubThresholdDays);
+    const badgeText = fmtScrubScheduleBadge(p.name);
     const schedBadge = badgeText
       ? `<span class="scrub-schedule-badge">${esc(badgeText)}</span>`
       : `<span class="scrub-schedule-badge muted">No schedule</span>`;
@@ -675,10 +673,28 @@ async function cancelScrub(pool) {
 // ── Scrub schedule helpers ────────────────────────────────────────────────────
 // Returns badge text, or null if pool has no schedule.
 // allDefault = the pools list is empty (platform scrubs all pools by default).
-function fmtScrubScheduleBadge(mode, inList, allDefault, thresholdDays) {
-  if (!inList && !allDefault) return null;
-  if (mode === 'periodic') return `Scrub: every ${thresholdDays ?? 35}d`;
-  return 'Scrub: 2nd Sun'; // zfsutils-linux
+// Scrub schedules run on dumpstore's scheduler (#223). Presets cover the
+// usual cadences; anything else is a cron expression in the server's local
+// time.
+const SCRUB_PRESETS = {
+  '0 3 * * 0': 'weekly, Sundays 03:00',
+  '0 3 1 * *': 'monthly, 1st at 03:00',
+};
+
+function describeScrubCron(cron) {
+  return SCRUB_PRESETS[cron] || `cron ${cron}`;
+}
+
+// Badge text: dumpstore's own schedule, else the OS job if it covers the
+// pool, else null ("No schedule").
+function fmtScrubScheduleBadge(pool) {
+  const sched = state.scrubSchedules[pool];
+  if (sched) return `Scrub: ${describeScrubCron(sched.schedule)}`;
+  const os = state.scrubOS;
+  if (os?.active && (os.pools || []).includes(pool)) {
+    return os.mechanism === 'zfsutils' ? 'Scrub: OS job, 2nd Sun monthly' : 'Scrub: OS job (periodic)';
+  }
+  return null;
 }
 
 let _scrubSchedulePool = '';
@@ -686,24 +702,32 @@ let _scrubSchedulePool = '';
 function openScrubScheduleDialog(pool) {
   _scrubSchedulePool = pool;
   const sched = state.scrubSchedules[pool];
-  const periodic = state.scrubScheduleMode === 'periodic';
-  const allDefault = Object.keys(state.scrubSchedules).length === 0;
   document.getElementById('scrubSchedulePool').textContent = pool;
 
-  document.getElementById('scrubPeriodicRow').style.display = periodic ? '' : 'none';
-  document.getElementById('scrubZfsutilsRow').style.display = periodic ? 'none' : '';
+  const preset = document.getElementById('scrubSchedulePreset');
+  const cronInput = document.getElementById('scrubScheduleCron');
+  const current = sched?.schedule || '0 3 * * 0';
+  preset.value = SCRUB_PRESETS[current] ? current : 'custom';
+  cronInput.value = current;
+  _syncScrubCustomRow();
 
-  if (periodic) {
-    document.getElementById('scrubScheduleThreshold').value = state.scrubThresholdDays ?? 35;
+  const last = document.getElementById('scrubLastRun');
+  if (sched?.last_run) {
+    const when = new Date(sched.last_run).toLocaleString();
+    last.textContent = `Last run ${when}: ${sched.last_status}${sched.last_error ? ' — ' + sched.last_error : ''}`;
   } else {
-    const statusEl = document.getElementById('scrubZfsutilsStatus');
-    if (allDefault) {
-      statusEl.textContent = 'All pools are scrubbed on the 2nd Sunday monthly (ZFS_SCRUB_POOLS is empty — package default).';
-    } else if (sched) {
-      statusEl.textContent = 'Pool is explicitly listed in ZFS_SCRUB_POOLS.';
-    } else {
-      statusEl.textContent = 'Pool is not in ZFS_SCRUB_POOLS and will not be scrubbed automatically.';
-    }
+    last.textContent = sched ? 'Not run yet.' : '';
+  }
+
+  const os = state.scrubOS;
+  const osNote = document.getElementById('scrubOSNote');
+  if (os?.active) {
+    const covers = (os.pools || []).includes(pool);
+    osNote.textContent = os.description + (covers
+      ? ` It currently scrubs ${pool}${os.mechanism === 'zfsutils' ? '; saving a schedule here excludes the pool from it, so it is not scrubbed twice.' : '.'}`
+      : ` It does not scrub ${pool}.`);
+  } else {
+    osNote.textContent = os?.description || 'The operating system runs no scrub job of its own.';
   }
 
   document.getElementById('scrubScheduleSaveBtn').textContent = sched ? 'Update' : 'Enable';
@@ -711,43 +735,45 @@ function openScrubScheduleDialog(pool) {
   document.getElementById('scrubScheduleDialog').showModal();
 }
 
+function _syncScrubCustomRow() {
+  const custom = document.getElementById('scrubSchedulePreset').value === 'custom';
+  document.getElementById('scrubCustomRow').style.display = custom ? '' : 'none';
+}
+
 async function _refreshScrubSchedules() {
-  const data = await api('GET', v1`/pools/scrub-schedules`).catch(() => null);
-  if (data) {
+  const data = await refetch(api('GET', v1`/pools/scrub-schedules`));
+  if (data !== undefined) {
     storeBatch(() => {
-      storeSet('scrubScheduleMode', data.mode || 'zfsutils');
-      storeSet('scrubThresholdDays', data.threshold_days || 35);
+      storeSet('scrubOS', data.os || null);
       storeSet('scrubSchedules', Object.fromEntries((data.schedules || []).map(s => [s.pool, s])));
     });
   }
 }
 
 async function saveScrubSchedule() {
-  const body = state.scrubScheduleMode === 'periodic'
-    ? { threshold_days: parseInt(document.getElementById('scrubScheduleThreshold').value, 10) || 35 }
-    : {};
+  const preset = document.getElementById('scrubSchedulePreset').value;
+  const schedule = preset === 'custom' ? document.getElementById('scrubScheduleCron').value.trim() : preset;
+  if (!schedule) { toast('Enter a cron expression.', 'err'); return; }
   document.getElementById('scrubScheduleDialog').close();
-  const op = startOp(`Enable scrub: ${_scrubSchedulePool}`);
+  const op = startOp(`Scrub schedule: ${_scrubSchedulePool}`);
   try {
-    const data = await op.api('PUT', v1`/pools/${_scrubSchedulePool}/scrub-schedule`, body);
-    op.done(`Enable scrub: ${_scrubSchedulePool}`, data.tasks, null);
-    toast(`Scrub enabled for ${_scrubSchedulePool}`, 'ok');
+    const data = await op.api('PUT', v1`/pools/${_scrubSchedulePool}/scrub-schedule`, { schedule });
+    op.done(`Scrub schedule set: ${_scrubSchedulePool} (${describeScrubCron(schedule)})`, data.tasks, null);
     await _refreshScrubSchedules();
   } catch (err) {
-    op.done(`Enable scrub: ${_scrubSchedulePool}`, err.tasks, err.message);
+    op.done(`Scrub schedule: ${_scrubSchedulePool}`, err.tasks, err.message);
   }
 }
 
 async function removeScrubSchedule() {
   document.getElementById('scrubScheduleDialog').close();
-  const op = startOp(`Remove scrub: ${_scrubSchedulePool}`);
+  const op = startOp(`Remove scrub schedule: ${_scrubSchedulePool}`);
   try {
     const data = await op.api('DELETE', v1`/pools/${_scrubSchedulePool}/scrub-schedule`);
-    op.done(`Remove scrub: ${_scrubSchedulePool}`, data.tasks, null);
-    toast(`Scrub schedule removed for ${_scrubSchedulePool}`, 'ok');
+    op.done(`Scrub schedule removed: ${_scrubSchedulePool}`, data.tasks, null);
     await _refreshScrubSchedules();
   } catch (err) {
-    op.done(`Remove scrub: ${_scrubSchedulePool}`, err.tasks, err.message);
+    op.done(`Remove scrub schedule: ${_scrubSchedulePool}`, err.tasks, err.message);
   }
 }
 
@@ -755,6 +781,7 @@ async function removeScrubSchedule() {
 document.getElementById('scrubScheduleSaveBtn').addEventListener('click', saveScrubSchedule);
 document.getElementById('scrubScheduleRemoveBtn').addEventListener('click', removeScrubSchedule);
 document.getElementById('scrubScheduleCancelBtn').addEventListener('click', () => document.getElementById('scrubScheduleDialog').close());
+document.getElementById('scrubSchedulePreset').addEventListener('change', _syncScrubCustomRow);
 
 // ── Auto-snapshot schedule helpers ────────────────────────────────────────────
 const _autoSnapPeriods = [
