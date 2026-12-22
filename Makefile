@@ -20,7 +20,7 @@ build:
 # Regenerate api/openapi.json from the route registry (#181). CI fails
 # (TestOpenAPISpec) when the committed file is stale.
 openapi:
-	go test ./internal/api/ -run '^TestOpenAPISpec$$' -update
+	go test ./internal/api/ -run '^(TestOpenAPISpec|TestWikiAPIReference)$$' -update
 
 # Cross-build and package every release target into $(DIST) (default dist/).
 # Single source of truth for the release recipe — used by release.yml on

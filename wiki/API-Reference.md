@@ -28,6 +28,224 @@ Conventions that apply to every operation:
 
 The sections below describe behaviour the schema can't express: validation rules, what runs on the host, side effects and SSE topics. Where they and the spec disagree, the spec is right; please report it.
 
+## Endpoint index
+
+<!-- BEGIN GENERATED endpoint index: make openapi -->
+
+Generated from the route registry by `make openapi`; don't edit by hand. Each path links to its section below.
+
+**auth**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/login`](#get-login) | HTML login form |
+| `POST` | [`/auth/login`](#post-authlogin) | Log in and receive a session cookie |
+| `POST` | [`/auth/logout`](#post-authlogout) | Log out (clears the session) and redirect to /login |
+| `GET` | [`/api/v1/auth/whoami`](#get-apiv1authwhoami) | The authenticated user |
+| `GET` | [`/api/v1/auth/config`](#get-apiv1authconfig) | Admin username and session lifetime |
+| `PUT` | [`/api/v1/auth/password`](#put-apiv1authpassword) | Change the admin password (ends all sessions) |
+| `PUT` | [`/api/v1/auth/username`](#put-apiv1authusername) | Change the admin username (ends all sessions) |
+
+**system**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/system/info`](#get-apiv1systeminfo) | Host, OS, ZFS and software information |
+| `GET` | [`/api/v1/system/network`](#get-apiv1systemnetwork) | Network interfaces and addresses |
+| `GET` | [`/api/v1/system/version`](#get-apiv1systemversion) | OpenZFS version |
+| `GET` | [`/api/v1/system/smart`](#get-apiv1systemsmart) | SMART health of all drives |
+| `GET` | [`/api/v1/system/schema`](#get-apiv1systemschema) | Dataset property metadata and ZFS capabilities for the UI |
+
+**operations**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/operations/{id}`](#get-apiv1operationsid) | State, steps and result of a write operation |
+
+**events**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/events`](#get-apiv1events) | Server-sent event stream |
+
+**metrics**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/metrics`](#get-metrics) | Prometheus metrics |
+
+**pools**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/pools`](#get-apiv1pools) | List pools |
+| `GET` | [`/api/v1/pools/status`](#get-apiv1poolsstatus) | Detailed status (vdev tree, scan, errors) of all pools |
+| `GET` | [`/api/v1/pools/iostat`](#get-apiv1poolsiostat) | Per-pool I/O statistics |
+| `POST` | [`/api/v1/pools`](#post-apiv1pools) | Create a pool |
+| `GET` | [`/api/v1/pools/importable`](#get-apiv1poolsimportable) | Pools available for import |
+| `POST` | [`/api/v1/pools/import`](#post-apiv1poolsimport) | Import a pool |
+| `POST` | [`/api/v1/pools/{pool}/export`](#post-apiv1poolspoolexport) | Export a pool |
+| `POST` | [`/api/v1/pools/{pool}/vdevs`](#post-apiv1poolspoolvdevs) | Add a data vdev |
+| `POST` | [`/api/v1/pools/{pool}/cache`](#post-apiv1poolspoolcache--log--spare--special--dedup) | Add cache (L2ARC) devices |
+| `POST` | [`/api/v1/pools/{pool}/log`](#post-apiv1poolspoolcache--log--spare--special--dedup) | Add a log (SLOG) vdev |
+| `POST` | [`/api/v1/pools/{pool}/special`](#post-apiv1poolspoolcache--log--spare--special--dedup) | Add a special (metadata / small blocks) vdev |
+| `POST` | [`/api/v1/pools/{pool}/dedup`](#post-apiv1poolspoolcache--log--spare--special--dedup) | Add a dedup-table vdev |
+| `POST` | [`/api/v1/pools/{pool}/spare`](#post-apiv1poolspoolcache--log--spare--special--dedup) | Add hot spares |
+| `DELETE` | [`/api/v1/pools/{pool}/devices/{device}`](#delete-apiv1poolspooldevicesdevice) | Remove a device from a pool |
+| `POST` | [`/api/v1/pools/{pool}/devices/{device}/replace`](#post-apiv1poolspooldevicesdevicereplace) | Replace a device |
+| `POST` | [`/api/v1/pools/{pool}/devices/{device}/offline`](#post-apiv1poolspooldevicesdeviceoffline) | Take a device offline |
+| `POST` | [`/api/v1/pools/{pool}/devices/{device}/online`](#post-apiv1poolspooldevicesdeviceonline) | Bring a device online |
+| `POST` | [`/api/v1/pools/{pool}/scrub`](#post-apiv1poolspoolscrub) | Start a scrub |
+| `DELETE` | [`/api/v1/pools/{pool}/scrub`](#delete-apiv1poolspoolscrub) | Cancel a running scrub |
+| `GET` | [`/api/v1/pools/scrub-schedules`](#get-apiv1poolsscrub-schedules) | Scrub schedules and the OS's own scrub job |
+| `PUT` | [`/api/v1/pools/{pool}/scrub-schedule`](#put-apiv1poolspoolscrub-schedule) | Set a pool's scrub schedule |
+| `DELETE` | [`/api/v1/pools/{pool}/scrub-schedule`](#delete-apiv1poolspoolscrub-schedule) | Remove a pool's scrub schedule |
+
+**devices**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/devices`](#get-apiv1devices) | Block devices, with pool membership |
+
+**datasets**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/datasets`](#get-apiv1datasets) | List datasets and volumes |
+| `POST` | [`/api/v1/datasets`](#post-apiv1datasets) | Create a filesystem or volume |
+| `PATCH` | [`/api/v1/datasets/{name}`](#patch-apiv1datasetsname) | Set dataset properties |
+| `DELETE` | [`/api/v1/datasets/{name}`](#delete-apiv1datasetsname) | Destroy a dataset or volume |
+| `GET` | [`/api/v1/datasets/{name}/properties`](#get-apiv1datasetsnameproperties) | All properties of a dataset, with source |
+| `POST` | [`/api/v1/datasets/{name}/rename`](#post-apiv1datasetsnamerename) | Rename a dataset |
+| `POST` | [`/api/v1/datasets/{name}/rewrite`](#post-apiv1datasetsnamerewrite) | Rewrite dataset data in place (background job) |
+| `GET` | [`/api/v1/datasets/{name}/userspace`](#get-apiv1datasetsnameuserspace) | Per-user or per-group space usage and quotas |
+| `PUT` | [`/api/v1/datasets/{name}/quotas`](#put-apiv1datasetsnamequotas) | Set or clear a user or group quota |
+| `GET` | [`/api/v1/datasets/{name}/owner`](#get-apiv1datasetsnameowner) | Owner and group of the mountpoint |
+| `PUT` | [`/api/v1/datasets/{name}/owner`](#put-apiv1datasetsnameowner) | Change owner and group of the mountpoint |
+| `GET` | [`/api/v1/datasets/acl-status`](#get-apiv1datasetsacl-status) | Which datasets carry ACLs |
+| `GET` | [`/api/v1/datasets/{name}/acl`](#get-apiv1datasetsnameacl) | ACL of a dataset's mountpoint |
+| `POST` | [`/api/v1/datasets/{name}/acl/entries`](#post-apiv1datasetsnameaclentries) | Add or update an ACL entry |
+| `DELETE` | [`/api/v1/datasets/{name}/acl/entries`](#delete-apiv1datasetsnameaclentries) | Remove an ACL entry |
+| `GET` | [`/api/v1/datasets/{name}/auto-snapshot`](#get-apiv1datasetsnameauto-snapshot) | Auto-snapshot properties of a dataset |
+| `PUT` | [`/api/v1/datasets/{name}/auto-snapshot`](#put-apiv1datasetsnameauto-snapshot) | Set auto-snapshot properties of a dataset |
+
+**snapshots**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/snapshots`](#get-apiv1snapshots) | List snapshots |
+| `POST` | [`/api/v1/snapshots`](#post-apiv1snapshots) | Create a snapshot |
+| `DELETE` | [`/api/v1/snapshots/{snap}`](#delete-apiv1snapshotssnap) | Destroy a snapshot |
+| `POST` | [`/api/v1/snapshots/batch-delete`](#post-apiv1snapshotsbatch-delete) | Destroy several snapshots |
+| `POST` | [`/api/v1/snapshots/{snap}/clone`](#post-apiv1snapshotssnapclone) | Clone a snapshot into a new dataset |
+| `POST` | [`/api/v1/snapshots/{snap}/send`](#post-apiv1snapshotssnapsend) | Send a snapshot to another dataset (background job) |
+| `GET` | [`/api/v1/snapshots/{snap}/diff`](#get-apiv1snapshotssnapdiff) | Files changed between a snapshot and a later snapshot or the live filesystem |
+
+**autoSnapshot**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/auto-snapshot/schedules`](#get-apiv1auto-snapshotschedules) | Auto-snapshot properties of all datasets |
+| `GET` | [`/api/v1/auto-snapshot/status`](#get-apiv1auto-snapshotstatus) | Who runs auto-snapshots (OS daemon or dumpstore) and last runs |
+| `POST` | [`/api/v1/auto-snapshot/takeover`](#post-apiv1auto-snapshottakeover) | Disable the OS daemon and let dumpstore run auto-snapshots |
+| `POST` | [`/api/v1/auto-snapshot/release`](#post-apiv1auto-snapshotrelease) | Hand auto-snapshots back to the OS daemon |
+
+**replication**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/replication/tasks`](#get-apiv1replicationtasks) | List replication tasks |
+| `POST` | [`/api/v1/replication/tasks`](#post-apiv1replicationtasks) | Create a replication task |
+| `PATCH` | [`/api/v1/replication/tasks/{id}`](#patch-apiv1replicationtasksid) | Update a replication task |
+| `DELETE` | [`/api/v1/replication/tasks/{id}`](#delete-apiv1replicationtasksid) | Delete a replication task |
+| `POST` | [`/api/v1/replication/tasks/{id}/run`](#post-apiv1replicationtasksidrun) | Run a replication task now (background job) |
+| `GET` | [`/api/v1/replication/tasks/{id}/history`](#get-apiv1replicationtasksidhistory) | Recent runs of a replication task |
+
+**jobs**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/jobs`](#get-apiv1jobs) | List background jobs |
+| `GET` | [`/api/v1/jobs/{id}`](#get-apiv1jobsid) | Get a background job |
+| `POST` | [`/api/v1/jobs/{id}/cancel`](#post-apiv1jobsidcancel) | Cancel a running job |
+| `DELETE` | [`/api/v1/jobs/{id}`](#delete-apiv1jobsid) | Remove a finished job |
+
+**users**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/users`](#get-apiv1users) | List local users |
+| `POST` | [`/api/v1/users`](#post-apiv1users) | Create a local user |
+| `PUT` | [`/api/v1/users/{name}`](#put-apiv1usersname) | Modify a local user |
+| `DELETE` | [`/api/v1/users/{name}`](#delete-apiv1usersname) | Delete a local user |
+| `GET` | [`/api/v1/users/{name}/ssh-keys`](#get-apiv1usersnamessh-keys) | List a user's SSH keys |
+| `POST` | [`/api/v1/users/{name}/ssh-keys`](#post-apiv1usersnamessh-keys) | Add an SSH key |
+| `DELETE` | [`/api/v1/users/{name}/ssh-keys/{fingerprint}`](#delete-apiv1usersnamessh-keysfingerprint) | Remove an SSH key by its SHA256 fingerprint |
+
+**groups**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/groups`](#get-apiv1groups) | List local groups |
+| `POST` | [`/api/v1/groups`](#post-apiv1groups) | Create a local group |
+| `PUT` | [`/api/v1/groups/{name}`](#put-apiv1groupsname) | Rename a group or change its GID or members |
+| `DELETE` | [`/api/v1/groups/{name}`](#delete-apiv1groupsname) | Delete a local group |
+
+**smb**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/smb/status`](#get-apiv1smbstatus) | Samba initialisation state and wsdd status |
+| `POST` | [`/api/v1/smb/init`](#post-apiv1smbinit) | Initialise Samba (dumpstore takes over smb.conf) |
+| `POST` | [`/api/v1/smb/wsdd/apply`](#post-apiv1smbwsddapply) | Take over the wsdd configuration |
+| `GET` | [`/api/v1/smb/shares`](#get-apiv1smbshares) | List SMB usershares |
+| `PUT` | [`/api/v1/smb/shares/{name}`](#put-apiv1smbsharesname) | Share a dataset over SMB |
+| `DELETE` | [`/api/v1/smb/shares/{name}`](#delete-apiv1smbsharesname) | Remove an SMB share |
+| `GET` | [`/api/v1/smb/users`](#get-apiv1smbusers) | List Samba users |
+| `PUT` | [`/api/v1/smb/users/{name}`](#put-apiv1smbusersname) | Register a user with Samba |
+| `DELETE` | [`/api/v1/smb/users/{name}`](#delete-apiv1smbusersname) | Remove a user from Samba |
+| `GET` | [`/api/v1/smb/homes`](#get-apiv1smbhomes) | The [homes] share |
+| `PUT` | [`/api/v1/smb/homes`](#put-apiv1smbhomes) | Enable or update the [homes] share |
+| `DELETE` | [`/api/v1/smb/homes`](#delete-apiv1smbhomes) | Disable the [homes] share |
+| `GET` | [`/api/v1/smb/timemachine`](#get-apiv1smbtimemachine) | List Time Machine shares |
+| `PUT` | [`/api/v1/smb/timemachine/{name}`](#put-apiv1smbtimemachinename) | Create a Time Machine share |
+| `DELETE` | [`/api/v1/smb/timemachine/{name}`](#delete-apiv1smbtimemachinename) | Delete a Time Machine share |
+
+**iscsi**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/iscsi/targets`](#get-apiv1iscsitargets) | List iSCSI targets |
+| `POST` | [`/api/v1/iscsi/targets`](#post-apiv1iscsitargets) | Export a zvol as an iSCSI target |
+| `DELETE` | [`/api/v1/iscsi/targets/{iqn}`](#delete-apiv1iscsitargetsiqn) | Delete an iSCSI target |
+| `GET` | [`/api/v1/iscsi/status`](#get-apiv1iscsistatus) | iSCSI backend and initialisation state (ctld init gate on FreeBSD) |
+| `POST` | [`/api/v1/iscsi/init`](#post-apiv1iscsiinit) | Initialise ctld: back up and take over /etc/ctl.conf (FreeBSD) |
+
+**services**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/services`](#get-apiv1services) | Status of managed services |
+| `POST` | [`/api/v1/services/{service}/{action}`](#post-apiv1servicesserviceaction) | Start, stop, restart, enable or disable a service |
+
+**tls**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/tls`](#get-apiv1tls) | TLS configuration and certificate details |
+| `PATCH` | [`/api/v1/tls`](#patch-apiv1tls) | Use an existing certificate and key |
+| `POST` | [`/api/v1/tls/self-signed`](#post-apiv1tlsself-signed) | Generate a self-signed certificate |
+| `POST` | [`/api/v1/tls/acme/issue`](#post-apiv1tlsacmeissue) | Issue a certificate via ACME |
+| `POST` | [`/api/v1/tls/acme/renew`](#post-apiv1tlsacmerenew) | Renew the ACME certificate |
+
+**meta**
+
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | [`/api/v1/openapi.json`](#get-apiv1openapijson) | This OpenAPI document |
+
+<!-- END GENERATED -->
+
 ## Authentication
 
 All routes except `/login`, `/auth/*`, `/images/*` and the paths in `unprotected_paths` (default `["/metrics"]`, prefix match) require one of:
@@ -1555,7 +1773,7 @@ Add or modify an ACL entry. The `ace` string format depends on the dataset's `ac
 
 `409` when the dataset isn't mounted or its mountpoint path is not a plain directory (a symlink, say): unmounted, that path belongs to the parent dataset, and whoever owns the parent directory could plant a symlink there that root would follow (#220).
 
-### DELETE /api/v1/datasets/{name}/acl/entries?entry=\<spec\>
+### DELETE /api/v1/datasets/{name}/acl/entries
 
 Remove an ACL entry. The `entry` query parameter:
 

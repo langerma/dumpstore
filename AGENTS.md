@@ -180,7 +180,8 @@ Do not change this split without a good reason — the ops side keeps single-sho
    - **Optional fields:** mark request fields a client may omit with `omitempty` so the spec's `required` list is right.
    - **`fails(...)`:** list every 4xx the handler or its helpers return. The integration suite fails on an undocumented one.
    - SDK names follow the #181 mapping.
-   - Then run `make openapi` and commit `api/openapi.json` (CI fails when it is stale).
+   - Add a `### METHOD /path` section with the route's behaviour notes to `wiki/API-Reference.md` (`TestWikiAPIReference` fails on a route without a section, or a section without a route, #319).
+   - Then run `make openapi` and commit `api/openapi.json` and `wiki/API-Reference.md`: it writes the spec and the wiki's endpoint index (CI fails when either is stale).
 6. Add the UI in `static/app.js` (render function + fetch call) and `static/index.html` (button + dialog if needed).
 
 ---

@@ -111,7 +111,6 @@ Every row carries a **Scope** verdict from the [manage-vs-integrate boundary](AG
 | Faster replication hold cleanup at startup | Low | manage | [#316](https://github.com/langerma/dumpstore/issues/316) | Release only snapshots that carry the `dumpstore-repl` hold instead of one `zfs release` per snapshot |
 | Sessions survive a restart | Low | internal | [#317](https://github.com/langerma/dumpstore/issues/317) | Persist session token hashes, or document logout-on-restart as intended |
 | Frontend split | Low | internal | [#318](https://github.com/langerma/dumpstore/issues/318) | Move dialogs out of `index.html`; split `pools.js` and `users.js` |
-| Generated API reference | Low | internal | [#319](https://github.com/langerma/dumpstore/issues/319) | `wiki/API-Reference.md` generated from `api/openapi.json`, staleness checked in CI |
 
 ---
 
