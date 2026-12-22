@@ -22,10 +22,10 @@ subscribe(['smart'],                                            renderSMART);
 subscribe(['datasets', 'aclStatus', 'smbShares', 'iscsiTargets',
            'autoSnapshot', 'pools', 'selectedDataset'],         renderDatasets);
 subscribe(['selectedDataset', 'datasets', 'aclStatus', 'smbShares',
-           'iscsiTargets', 'autoSnapshot', 'snapshots'],        renderDatasetDrawer);
+           'iscsiTargets', 'autoSnapshot', 'snapshots', 'datasetOwners'], renderDatasetDrawer);
 subscribe(['snapshots'],                                        renderSnapshots);
-subscribe(['users'],                                            renderUsers);
-subscribe(['groups'],                                           renderGroups);
+subscribe(['users', 'hideSystemUsers'],                         renderUsers);
+subscribe(['groups', 'hideSystemGroups'],                       renderGroups);
 subscribe(['smbInitialized', 'smbConfMtime'],                          renderSMBInitStatus);
 subscribe(['smbWsdd', 'smbInitialized'],                                renderSMBWsdd);
 subscribe(['sambaUsers', 'sambaAvailable', 'smbInitialized', 'users'], renderSambaUsers);
@@ -44,8 +44,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
     btn.classList.add('active');
-    state.activeTab = btn.dataset.tab;
-    document.getElementById('tab-' + state.activeTab).classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
   });
 });
 
@@ -82,8 +81,16 @@ async function initAuthConfig() {
 }
 
 document.getElementById('logoutBtn').addEventListener('click', async () => {
-  await fetch('/auth/logout', { method: 'POST' });
-  window.location.href = '/login';
+  // Go to the login page even if the request fails: a dead-looking button
+  // helps nobody (#285). On a real network error the session may survive,
+  // and /login then simply forwards back here.
+  try {
+    await fetch('/auth/logout', { method: 'POST' });
+  } catch (e) {
+    console.warn('[logout]', e);
+  } finally {
+    window.location.href = '/login';
+  }
 });
 
 // Change Password dialog
@@ -159,7 +166,7 @@ async function loadTLSStatus() {
       : days === 0 ? 'expires within a day'
       : `${days} day${days === 1 ? '' : 's'}`;
     const daysHtml = days < 30
-      ? `<span style="color:var(--yellow)">${daysText}</span>`
+      ? `<span class="text-warn">${daysText}</span>`
       : daysText;
     const sans = (d.sans || []).map(s => esc(s)).join(', ') || '—';
     wrap.innerHTML = `

@@ -245,7 +245,7 @@
       </fieldset>
 
       <!-- Volume-only fields -->
-      <fieldset class="form-section ds-vol-only" id="ds-vol-section" style="display:none">
+      <fieldset class="form-section" id="ds-vol-section" style="display:none">
         <legend>Volume</legend>
         <label>Size <span class="required">*</span>
           <input type="text" id="ds-volsize" name="volsize" placeholder="e.g. 10G, 500M">
@@ -260,7 +260,7 @@
       </fieldset>
 
       <!-- Filesystem-only fields -->
-      <fieldset class="form-section ds-fs-only" id="ds-fs-section">
+      <fieldset class="form-section" id="ds-fs-section">
         <legend>Filesystem</legend>
         <label>Record size
           <select id="ds-recordsize" name="recordsize"></select>
@@ -434,14 +434,12 @@
   <dialog id="diffSnapDialog" style="min-width:480px;max-width:680px">
     <h3>Snapshot Diff &mdash; <span id="diffSnapSource" class="mono"></span></h3>
     <div class="dialog-body">
-      <div class="form-row">
-        <label for="diffSnapTo">Compare against</label>
+      <label>Compare against
         <select id="diffSnapTo"></select>
-      </div>
-      <div class="form-row">
-        <label for="diffSnapFilter">Filter</label>
+      </label>
+      <label>Filter
         <input type="text" id="diffSnapFilter" placeholder="filter paths&hellip;">
-      </div>
+      </label>
       <div id="diffSnapResults" class="diff-list"></div>
       <div class="dialog-actions">
         <span id="diffSnapCount" class="muted" style="margin-right:auto"></span>

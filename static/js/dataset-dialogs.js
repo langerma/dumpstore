@@ -189,8 +189,8 @@ async function loadUserSpace() {
             <td>${row.quota > 0 ? fmtBytes(row.quota) : '—'}</td>
             <td>${pct}</td>
             <td><div class="row-actions">
-              <button class="btn-rename btn-small usp-edit" data-action="edit-quota" data-name="${esc(row.name)}">Quota…</button>
-              ${row.quota > 0 ? `<button class="btn-del usp-remove" data-action="remove-quota" data-name="${esc(row.name)}">Remove</button>` : ''}
+              <button class="btn-rename btn-small" data-action="edit-quota" data-name="${esc(row.name)}">Quota…</button>
+              ${row.quota > 0 ? `<button class="btn-del" data-action="remove-quota" data-name="${esc(row.name)}">Remove</button>` : ''}
             </div></td>
           </tr>`;
         }).join('')}</tbody>
@@ -243,16 +243,21 @@ document.getElementById('userSpaceSetBtn').addEventListener('click', () => {
 const aclDialog = document.getElementById('aclDialog');
 document.getElementById('aclDialogClose').addEventListener('click', () => aclDialog.close());
 
+// The ACL dialog's dataset and its last fetched ACL — dialog-local, so not
+// in the shared store (#285).
+let _aclDataset = '';
+let _aclData = null;
+
 export async function openACLDialog(dataset) {
-  state.aclDataset = dataset;
-  state.aclData = null;
+  _aclDataset = dataset;
+  _aclData = null;
   document.getElementById('aclDialogTitle').textContent = `ACL — ${dataset}`;
   document.getElementById('aclDialogMeta').innerHTML = '<span class="muted">Loading…</span>';
   document.getElementById('aclDialogEntries').innerHTML = '';
   document.getElementById('aclDialogAddForm').innerHTML = '';
   aclDialog.showModal();
   try {
-    state.aclData = await api('GET', v1`/datasets/${dataset}/acl`);
+    _aclData = await api('GET', v1`/datasets/${dataset}/acl`);
     renderACLDialog();
   } catch (err) {
     document.getElementById('aclDialogMeta').innerHTML =
@@ -261,7 +266,7 @@ export async function openACLDialog(dataset) {
 }
 
 function renderACLDialog() {
-  const d = state.aclData;
+  const d = _aclData;
   if (!d) return;
 
   const typeBadgeACL = t => `<span class="type-badge type-${esc(t)}">${esc(t)}</span>`;
@@ -346,11 +351,11 @@ function renderNFSv4ACLEntries(d) {
 }
 
 delegate(document.getElementById('aclDialogMeta'), {
-  'disable-acl': () => disableACLs(state.aclData.dataset),
+  'disable-acl': () => disableACLs(_aclData.dataset),
 });
 delegate(document.getElementById('aclDialogEntries'), {
   'remove-entry': ({ entry }) => removeACLEntry(entry, false),
-  'enable-acl': ({ type }) => enableACLs(state.aclData.dataset, type),
+  'enable-acl': ({ type }) => enableACLs(_aclData.dataset, type),
 });
 // The add forms are re-rendered with the dialog; their listeners live on the
 // stable container (#232).
@@ -501,14 +506,14 @@ export async function refreshACLStatus() {
 }
 
 async function addACLEntry(ace, recursive) {
-  const dataset = state.aclDataset;
+  const dataset = _aclDataset;
   const op = startOp('Applying ACL entry…');
   try {
     const res = await op.api('POST', v1`/datasets/${dataset}/acl/entries`,
       { ace, recursive });
     op.done(`ACL entry added — ${dataset}`, res.tasks, null);
     const acl = await refetch(api('GET', v1`/datasets/${dataset}/acl`));
-    if (acl) { state.aclData = acl; renderACLDialog(); }
+    if (acl) { _aclData = acl; renderACLDialog(); }
     refreshACLStatus();
   } catch (err) {
     op.done(`Failed to add ACL entry`, err.tasks, err.message);
@@ -516,13 +521,13 @@ async function addACLEntry(ace, recursive) {
 }
 
 async function removeACLEntry(entry, recursive) {
-  const dataset = state.aclDataset;
+  const dataset = _aclDataset;
   const op = startOp('Removing ACL entry…');
   try {
     const res = await op.api('DELETE', v1`/datasets/${dataset}/acl/entries?entry=${entry}&recursive=${!!recursive}`);
     op.done(`ACL entry removed — ${dataset}`, res.tasks, null);
     const acl = await refetch(api('GET', v1`/datasets/${dataset}/acl`));
-    if (acl) { state.aclData = acl; renderACLDialog(); }
+    if (acl) { _aclData = acl; renderACLDialog(); }
     refreshACLStatus();
   } catch (err) {
     op.done(`Failed to remove ACL entry`, err.tasks, err.message);
@@ -536,7 +541,7 @@ async function enableACLs(dataset, acltype) {
       { acltype });
     op.done(`Enabled ${acltype} ACLs — ${dataset}`, res.tasks, null);
     const acl = await refetch(api('GET', v1`/datasets/${dataset}/acl`));
-    if (acl) { state.aclData = acl; renderACLDialog(); }
+    if (acl) { _aclData = acl; renderACLDialog(); }
     refreshACLStatus();
   } catch (err) {
     op.done(`Failed to enable ACLs`, err.tasks, err.message);
@@ -546,7 +551,7 @@ async function enableACLs(dataset, acltype) {
 const disableACLDialog = document.getElementById('disableACLDialog');
 document.getElementById('disableACLCancelBtn').addEventListener('click', () => disableACLDialog.close());
 document.getElementById('disableACLConfirmBtn').addEventListener('click', async () => {
-  const dataset = state.aclDataset;
+  const dataset = _aclDataset;
   disableACLDialog.close();
   const op = startOp('Disabling ACLs…');
   try {
@@ -554,7 +559,7 @@ document.getElementById('disableACLConfirmBtn').addEventListener('click', async 
       { acltype: 'off' });
     op.done(`Disabled ACLs — ${dataset}`, res.tasks, null);
     const acl = await refetch(api('GET', v1`/datasets/${dataset}/acl`));
-    if (acl) { state.aclData = acl; renderACLDialog(); }
+    if (acl) { _aclData = acl; renderACLDialog(); }
     refreshACLStatus();
   } catch (err) {
     op.done(`Failed to disable ACLs`, err.tasks, err.message);
@@ -607,6 +612,9 @@ document.getElementById('chownForm').addEventListener('submit', async e => {
     const result = await op.api('PUT', v1`/datasets/${dataset}/owner`,
       { owner, group, recursive });
     op.done(`Ownership changed: ${dataset}`, result.tasks, null);
+    // The drawer's Owner row shows this (#285).
+    const info = await refetch(api('GET', v1`/datasets/${dataset}/owner`));
+    if (info !== undefined) storeSet('datasetOwners', { ...state.datasetOwners, [dataset]: info });
   } catch (err) {
     op.done(`Failed to change ownership of ${dataset}`, err.tasks, err.message);
   }
@@ -632,9 +640,9 @@ export async function openNFSDialog(dataset) {
     const entriesEl = document.getElementById('nfsDialogEntries');
     if (sharenfs && sharenfs !== 'off' && sharenfs !== '-') {
       entriesEl.innerHTML = `
-        <div class="acl-entry" style="display:flex;align-items:center;gap:0.5rem">
-          <code style="flex:1">${esc(sharenfs)}</code>
-          <span class="muted" style="font-size:0.8rem">${esc(src)}</span>
+        <div class="acl-entry">
+          <code>${esc(sharenfs)}</code>
+          <span class="muted entry-meta">${esc(src)}</span>
         </div>`;
       document.getElementById('nfs-clients').value = sharenfs === 'on' ? '' : sharenfs;
     } else {
@@ -710,10 +718,10 @@ export async function openSMBDialog(dataset) {
       document.getElementById('smb-sharename').value = existing.name;
       _smbUNCPreview(existing.name, dataset);
       entriesEl.innerHTML = `
-        <div class="acl-entry" style="display:flex;align-items:center;gap:0.5rem">
+        <div class="acl-entry">
           <span class="field-note">Currently shared as</span>
-          <code style="flex:1">${esc(existing.name)}</code>
-          <span class="muted" style="font-size:0.8rem">${esc(mountpoint)}</span>
+          <code>${esc(existing.name)}</code>
+          <span class="muted entry-meta">${esc(mountpoint)}</span>
         </div>`;
     } else {
       entriesEl.innerHTML = '<p class="muted">Not currently shared via SMB.</p>';
@@ -806,20 +814,20 @@ export async function openISCSIDialog(dataset) {
     if (existing) {
       _iscsiCurrentIQN = existing.iqn;
       document.getElementById('iscsiDialogStatus').innerHTML = `
-        <div class="acl-entry" style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.4rem">
-          <span class="field-note" style="width:5rem">IQN</span>
-          <code style="flex:1;word-break:break-all">${esc(existing.iqn)}</code>
+        <div class="acl-entry">
+          <span class="field-note entry-label">IQN</span>
+          <code>${esc(existing.iqn)}</code>
         </div>
-        <div class="acl-entry" style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.4rem">
-          <span class="field-note" style="width:5rem">Portals</span>
+        <div class="acl-entry">
+          <span class="field-note entry-label">Portals</span>
           <code>${esc((existing.portals || []).join(', ') || '—')}</code>
         </div>
-        <div class="acl-entry" style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.4rem">
-          <span class="field-note" style="width:5rem">Auth</span>
+        <div class="acl-entry">
+          <span class="field-note entry-label">Auth</span>
           <code>${esc(existing.auth_mode || 'none')}</code>
         </div>
-        <div class="acl-entry" style="display:flex;align-items:center;gap:0.5rem">
-          <span class="field-note" style="width:5rem">Initiators</span>
+        <div class="acl-entry">
+          <span class="field-note entry-label">Initiators</span>
           <code>${existing.initiators && existing.initiators.length ? esc(existing.initiators.join(', ')) : 'any (allow-all)'}</code>
         </div>`;
       if (!needsInit) {

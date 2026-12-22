@@ -896,7 +896,7 @@ function renderDriveCard(d) {
   const tempClass = d.temp_c > 60 ? 'temp-crit' : d.temp_c > 50 ? 'temp-warn' : '';
   const errCount = d.reallocated_sectors + d.pending_sectors + d.uncorrectable_errors
     + d.grown_defects + d.media_errors;
-  const errStyle = errCount > 0 ? ' style="color:var(--red)"' : '';
+  const errClass = errCount > 0 ? ' text-crit' : '';
 
   let errLine = '';
   if (d.protocol === 'SCSI') {
@@ -930,6 +930,6 @@ function renderDriveCard(d) {
           <div class="stat-value">${fmtHours(d.power_on_hours)}</div>
         </div>
       </div>
-      <div class="smart-errors"${errStyle}>${errLine}</div>
+      <div class="smart-errors${errClass}">${errLine}</div>
     </div>`;
 }

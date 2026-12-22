@@ -166,7 +166,9 @@ main {
 .health-DEGRADED { background: #3d2d0d; color: var(--yellow); }
 .health-FAULTED,
 .health-REMOVED,
-.health-UNAVAIL { background: #3d1010; color: var(--red); }
+.health-UNAVAIL,
+.health-SUSPENDED { background: #3d1010; color: var(--red); }
+.health-OFFLINE { background: #3d2d0d; color: var(--yellow); } /* deliberately offlined, not broken */
 .badge-green  { background: #0d3d2e; color: var(--green); }
 .badge-red    { background: #3d1010; color: var(--red); }
 .badge-yellow { background: #3d2d0d; color: var(--yellow); }
@@ -779,8 +781,8 @@ dialog label select:focus,
   border-bottom: 1px solid var(--border);
 }
 .smart-errors { font-size: 11px; color: var(--text-muted); }
-.temp-warn { color: var(--yellow); }
-.temp-crit { color: var(--red); }
+.temp-warn, .text-warn { color: var(--yellow); }
+.temp-crit, .text-crit { color: var(--red); }
 
 /* IOSTAT TABLE */
 #iostat-table-wrap table { width: 100%; }
@@ -1036,3 +1038,11 @@ tbody tr.selected td { background: var(--accent-dim); }
   word-break: break-word;
   margin: 0;
 }
+
+/* One-line rows in dialogs: the current NFS/SMB share, iSCSI target
+   details (#285 — these were repeated inline styles). */
+.acl-entry { display: flex; align-items: center; gap: 0.5rem; }
+.acl-entry + .acl-entry { margin-top: 0.4rem; }
+.acl-entry > code { flex: 1; word-break: break-all; }
+.acl-entry .entry-label { width: 5rem; flex-shrink: 0; }
+.entry-meta { font-size: 0.8rem; }

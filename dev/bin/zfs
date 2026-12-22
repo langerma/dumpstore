@@ -19,12 +19,14 @@ case "$SUBCMD" in
       printf 'tank/vol1@snap1\t524288\t107374182\t1706832000\ttank/vol1_clone\n'
     else
       # Columns: name used avail refer mountpoint type compressratio compression quota reservation
-      printf 'tank\t21474836480\t85899345920\t96\tnone\tfilesystem\t1.00x\toff\t0\t0\n'
-      printf 'tank/data\t536870912\t85899345920\t536870912\t/mnt/data\tfilesystem\t1.50x\tlz4\t0\t0\n'
-      printf 'tank/data/subdir\t104857600\t85899345920\t104857600\t/mnt/data/subdir\tfilesystem\t1.20x\tlz4\t0\t0\n'
-      printf 'tank/vol1\t107374182\t85899345920\t107374182\t-\tvolume\t1.00x\tlz4\t0\t0\n'
-      printf 'backup\t5368709120\t48318382080\t96\tnone\tfilesystem\t1.00x\toff\t0\t0\n'
-      printf 'backup/archive\t5368709120\t48318382080\t5368709120\t/mnt/backup\tfilesystem\t2.10x\tzstd\t0\t0\n'
+      #          sharenfs sharesmb acltype — the -o list zfs.ListDatasets asks for
+      # (TestDevZFSStub in internal/zfs keeps them in step)
+      printf 'tank\t21474836480\t85899345920\t96\tnone\tfilesystem\t1.00x\toff\t0\t0\toff\toff\toff\n'
+      printf 'tank/data\t536870912\t85899345920\t536870912\t/mnt/data\tfilesystem\t1.50x\tlz4\t0\t0\toff\toff\tposix\n'
+      printf 'tank/data/subdir\t104857600\t85899345920\t104857600\t/mnt/data/subdir\tfilesystem\t1.20x\tlz4\t0\t0\toff\toff\tposix\n'
+      printf 'tank/vol1\t107374182\t85899345920\t107374182\t-\tvolume\t1.00x\tlz4\t0\t0\t-\t-\t-\n'
+      printf 'backup\t5368709120\t48318382080\t96\tnone\tfilesystem\t1.00x\toff\t0\t0\toff\toff\toff\n'
+      printf 'backup/archive\t5368709120\t48318382080\t5368709120\t/mnt/backup\tfilesystem\t2.10x\tzstd\t0\t0\toff\toff\toff\n'
     fi
     ;;
 
