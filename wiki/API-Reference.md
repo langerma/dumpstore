@@ -1242,7 +1242,7 @@ Logical service names: `samba`, `nfs`, `iscsi`, `wsdd`.
 
 ### GET /api/v1/services
 
-Returns the status of all managed services.
+Returns the status of all managed services. `active` comes from `systemctl is-active` on Linux. On FreeBSD it is whether the main daemon runs (`pgrep -x smbd`, `nfsd`, `ctld`; `service wsdd onestatus` for wsdd): rc.d's `status` exit code can't be trusted there (for a service not enabled in rc.conf, `samba_server status` exits 0 even when Samba is stopped). `enabled` is `systemctl is-enabled` or `<name>_enable="YES"` in rc.conf.
 
 ```json
 [

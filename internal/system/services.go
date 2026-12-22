@@ -24,18 +24,22 @@ type managedServiceDef struct {
 	display string
 	linux   []string // candidate systemd units, first installed one wins
 	freebsd string
+	// freebsdProc is the main daemon's process name on FreeBSD, used to
+	// tell whether the service runs (see serviceStatusFreeBSD). Empty:
+	// ask rc.d with onestatus.
+	freebsdProc string
 }
 
 var managedServices = []managedServiceDef{
-	{"samba", "Samba (SMB)", []string{"smbd"}, "samba_server"},
-	{"nfs", "NFS Server", []string{"nfs-kernel-server"}, "nfsd"},
+	{"samba", "Samba (SMB)", []string{"smbd"}, "samba_server", "smbd"},
+	{"nfs", "NFS Server", []string{"nfs-kernel-server"}, "nfsd", "nfsd"},
 	// The LIO target config (targetcli saveconfig) is restored at boot by
 	// rtslib-fb-targetctl on Debian/Ubuntu and by target.service elsewhere.
 	// Not iscsid — that is the open-iscsi initiator.
-	{"iscsi", "iSCSI Target", []string{"rtslib-fb-targetctl", "target"}, "ctld"},
+	{"iscsi", "iSCSI Target", []string{"rtslib-fb-targetctl", "target"}, "ctld", "ctld"},
 	// Debian/Ubuntu ship the daemon unit in the wsdd-server package;
 	// upstream and other distros name it wsdd.service.
-	{"wsdd", "WS-Discovery (wsdd)", []string{"wsdd-server", "wsdd"}, "wsdd"},
+	{"wsdd", "WS-Discovery (wsdd)", []string{"wsdd-server", "wsdd"}, "wsdd", ""},
 }
 
 // unitFor returns the platform-specific unit name for svc.
@@ -130,7 +134,7 @@ func (svc managedServiceDef) status() ServiceStatus {
 	}
 	if runtime.GOOS == "freebsd" {
 		st.Installed = rcScriptExists(unit)
-		st.Active, st.Enabled, st.State = serviceStatusFreeBSD(unit)
+		st.Active, st.Enabled, st.State = serviceStatusFreeBSD(unit, svc.freebsdProc)
 	} else {
 		st.Installed = linuxUnitLoaded(unit)
 		st.Active, st.Enabled, st.State = serviceStatusLinux(unit)
@@ -163,10 +167,20 @@ func serviceStatusLinux(unit string) (active, enabled bool, state string) {
 	return
 }
 
-// serviceStatusFreeBSD queries rc.d for the service's running and enabled states.
-func serviceStatusFreeBSD(unit string) (active, enabled bool, state string) {
+// serviceStatusFreeBSD reports whether the service runs and is enabled.
+// "Runs" means its main daemon process exists. rc.d's `status` exit code
+// can't tell: for a service not enabled in rc.conf samba_server's exits 0
+// with no output, so a stopped Samba looked running; when enabled it fails
+// unless every enabled Samba daemon runs (nmbd too), and `onestatus` fails
+// because winbindd isn't running (#306). Services without a known process
+// name fall back to onestatus, which works whether or not they're enabled.
+func serviceStatusFreeBSD(unit, proc string) (active, enabled bool, state string) {
 	state = "unknown"
-	if exec.Command("service", unit, "status").Run() == nil {
+	running := exec.Command("service", unit, "onestatus")
+	if proc != "" {
+		running = exec.Command("pgrep", "-x", proc)
+	}
+	if running.Run() == nil {
 		active = true
 		state = "active"
 	} else {
