@@ -25,6 +25,7 @@
     home: ""
     move_home: "false"
     smb_sync: "false"
+    old_home: "{{ (passwd_entry.stdout | default('')).split(':')[5] | default('') }}"
   tasks:
     - name: Assert required vars and safety
       ansible.builtin.assert:
@@ -36,10 +37,48 @@
         fail_msg: "username is required, uid must be >= {{ uid_min }}, and protected accounts cannot be modified"
 
     - name: Look up current home directory
-      ansible.builtin.command: "getent passwd {{ username | quote }}"
+      ansible.builtin.command:
+        argv: [getent, passwd, "{{ username }}"]
       register: passwd_entry
       changed_when: false
       when: home != '' and move_home == 'true'
+
+    # Moving a home copies the old directory into the new one and then
+    # deletes the old one as root, so the old path (read from /etc/passwd)
+    # is checked first, before anything changes (#229). stat with follow
+    # false sees a symlink as a symlink; comparing the device with the
+    # parent's finds a mountpoint of any filesystem, ZFS datasets included.
+    - name: Inspect the old home directory
+      ansible.builtin.stat:
+        path: "{{ old_home }}"
+        follow: false
+      register: old_home_stat
+      when: home != '' and move_home == 'true'
+
+    - name: Inspect the old home's parent
+      ansible.builtin.stat:
+        path: "{{ old_home | dirname }}"
+        follow: false
+      register: old_parent_stat
+      when: home != '' and move_home == 'true' and old_home_stat.stat.exists | default(false)
+
+    - name: Assert the old home can be moved safely
+      ansible.builtin.assert:
+        that:
+          - old_home is match('^/')
+          - old_home is not search('//|/\\.\\.?(/|$)|/$')
+          - (old_home.split('/') | select | list | length) >= 2
+          - old_home != home
+          - not (home ~ '/').startswith(old_home ~ '/')
+          - not old_home_stat.stat.islnk
+          - old_home_stat.stat.isdir
+          - old_home_stat.stat.dev == old_parent_stat.stat.dev
+        fail_msg: >-
+          Refusing to move {{ old_home }} to {{ home }}: the old home must be
+          a plain directory at least two levels deep, not a symlink, not a
+          mountpoint (move a dataset with rename or its mountpoint property
+          instead), and must not contain the new home.
+      when: home != '' and move_home == 'true' and old_home_stat.stat.exists | default(false)
 
     - name: Modify user (update passwd entry only, no move_home)
       ansible.builtin.user:
@@ -82,14 +121,17 @@
       when: home != ''
 
     - name: Copy home contents (including dotfiles) to new location
-      ansible.builtin.shell: >
-        cp -a "{{ (passwd_entry.stdout.split(':')[5]) }}/." "{{ home }}/" &&
-        rm -rf "{{ (passwd_entry.stdout.split(':')[5]) }}"
-      when: >
-        home != '' and move_home == 'true' and
-        passwd_entry.stdout is defined and
-        (passwd_entry.stdout.split(':')[5]) != home and
-        (passwd_entry.stdout.split(':')[5]) != ''
+      ansible.builtin.command:
+        argv: [cp, -a, "{{ old_home }}/.", "{{ home }}/"]
+      changed_when: true
+      when: home != '' and move_home == 'true' and old_home_stat.stat.exists | default(false)
+
+    # file state=absent removes the tree without following symlinks in it.
+    - name: Remove the old home directory
+      ansible.builtin.file:
+        path: "{{ old_home }}"
+        state: absent
+      when: home != '' and move_home == 'true' and old_home_stat.stat.exists | default(false)
 
     - name: Sync Samba password
       ansible.builtin.command:

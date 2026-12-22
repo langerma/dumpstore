@@ -38,6 +38,16 @@
           - service_manager is defined and service_manager in ['systemd', 'rc']
         fail_msg: "src, smb_conf, dirs, samba_services and service_manager (systemd|rc) are required"
 
+    # testparm on the rendered file, before anything is copied: a config
+    # Samba can't load never reaches smb.conf (#229). Unknown parameters are
+    # only warnings (rc 0), as they are for smbd itself.
+    - name: Validate rendered smb.conf (testparm)
+      ansible.builtin.command:
+        argv: [testparm, -s, "{{ src }}"]
+      register: testparm_result
+      changed_when: false
+      failed_when: testparm_result.rc != 0
+
     - name: Create referenced directories
       ansible.builtin.file:
         path: "{{ item }}"
@@ -47,44 +57,74 @@
       loop: "{{ dirs | from_json | default([]) }}"
       when: (dirs | from_json | default([])) | length > 0
 
-    - name: Deploy smb.conf atomically
-      ansible.builtin.copy:
-        src: "{{ src }}"
-        dest: "{{ smb_conf }}"
-        owner: root
-        mode: "0644"
-        backup: true
+    # Deploy and (re)load as one unit: if Samba won't reload or start with
+    # the new file, the previous one is put back (#229) — the ctld apply
+    # does the same with ctld -t and block/rescue.
+    - name: Apply smb.conf and reload Samba
+      block:
+        - name: Deploy smb.conf atomically
+          ansible.builtin.copy:
+            src: "{{ src }}"
+            dest: "{{ smb_conf }}"
+            owner: root
+            mode: "0644"
+            backup: true
+          register: smb_deploy
 
-    # Reload what is running, start what is stopped (#196): FreeBSD's
-    # `service samba_server reload` fails while Samba is stopped. Status is
-    # read with the OS's own command, not ansible.builtin.service — on
-    # FreeBSD that module probes with `onestatus` and starts with
-    # `onestart`, which for samba_server also force-starts winbindd (not
-    # enabled without `idmap uid`), misreads a running Samba as stopped and
-    # leaves an orphaned winbindd behind.
-    - name: Check which Samba services are running
-      ansible.builtin.command:
-        argv: "{{ ['systemctl', 'is-active', '--quiet', item] if service_manager == 'systemd' else ['service', item, 'status'] }}"
-      loop: "{{ samba_services | from_json }}"
-      register: samba_status
-      changed_when: false
-      failed_when: false
+        # Reload what is running, start what is stopped (#196): FreeBSD's
+        # `service samba_server reload` fails while Samba is stopped. Status is
+        # read with the OS's own command, not ansible.builtin.service — on
+        # FreeBSD that module probes with `onestatus` and starts with
+        # `onestart`, which for samba_server also force-starts winbindd (not
+        # enabled without `idmap uid`), misreads a running Samba as stopped and
+        # leaves an orphaned winbindd behind.
+        - name: Check which Samba services are running
+          ansible.builtin.command:
+            argv: "{{ ['systemctl', 'is-active', '--quiet', item] if service_manager == 'systemd' else ['service', item, 'status'] }}"
+          loop: "{{ samba_services | from_json }}"
+          register: samba_status
+          changed_when: false
+          failed_when: false
 
-    - name: Reload running Samba services
-      ansible.builtin.command:
-        argv: "{{ ['systemctl', 'reload', item.item] if service_manager == 'systemd' else ['service', item.item, 'reload'] }}"
-      loop: "{{ samba_status.results }}"
-      loop_control:
-        label: "{{ item.item }}"
-      when: item.rc == 0
+        - name: Reload running Samba services
+          ansible.builtin.command:
+            argv: "{{ ['systemctl', 'reload', item.item] if service_manager == 'systemd' else ['service', item.item, 'reload'] }}"
+          loop: "{{ samba_status.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+          when: item.rc == 0
 
-    - name: Start stopped Samba services
-      ansible.builtin.command:
-        argv: "{{ ['systemctl', 'start', item.item] if service_manager == 'systemd' else ['service', item.item, 'start'] }}"
-      loop: "{{ samba_status.results }}"
-      loop_control:
-        label: "{{ item.item }}"
-      when: item.rc != 0
+        - name: Start stopped Samba services
+          ansible.builtin.command:
+            argv: "{{ ['systemctl', 'start', item.item] if service_manager == 'systemd' else ['service', item.item, 'start'] }}"
+          loop: "{{ samba_status.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+          when: item.rc != 0
+      rescue:
+        - name: Restore previous smb.conf
+          ansible.builtin.copy:
+            src: "{{ smb_deploy.backup_file }}"
+            dest: "{{ smb_conf }}"
+            remote_src: true
+            owner: root
+            mode: "0644"
+          when: smb_deploy.backup_file is defined
+
+        - name: Reload Samba with the previous configuration
+          ansible.builtin.command:
+            argv: "{{ ['systemctl', 'reload', item.item] if service_manager == 'systemd' else ['service', item.item, 'reload'] }}"
+          loop: "{{ samba_status.results | default([]) }}"
+          loop_control:
+            label: "{{ item.item }}"
+          when: smb_deploy.backup_file is defined and item.rc == 0
+          failed_when: false
+
+        - name: Report the failed apply
+          ansible.builtin.fail:
+            msg: >-
+              smb.conf change {{ 'rolled back' if smb_deploy.backup_file is defined else 'not rolled back (no previous file)' }}:
+              {{ ansible_failed_task.name }} failed — {{ ansible_failed_result.msg | default('') }}
 
     - name: Deploy wsdd options
       ansible.builtin.copy:

@@ -25,8 +25,41 @@
       when: action == 'disable'
       changed_when: true
 
+    # rc.d only starts or stops services enabled in rc.conf; on Linux a
+    # disabled unit can still be started and stopped (#229). Stopping works
+    # here via onestop. Starting a disabled service is refused with a
+    # clear message instead of rc.d's: onestart would bypass rc.conf and, for
+    # samba_server, also force-start winbindd, which isn't configured unless
+    # idmap is set up (see smb_apply.yml).
+    - name: "Check whether {{ service_name }} is enabled"
+      ansible.builtin.command:
+        argv: ["service", "{{ service_name }}", "enabled"]
+      register: svc_enabled
+      changed_when: false
+      failed_when: false
+      when: action in ['start', 'restart']
+
+    - name: "Assert {{ service_name }} is enabled before starting it"
+      ansible.builtin.assert:
+        that:
+          - svc_enabled.rc == 0
+        fail_msg: >-
+          {{ service_name }} is disabled in rc.conf. Enable it first (Services
+          tab → Enable); FreeBSD's rc.d only starts enabled services.
+      when: action in ['start', 'restart']
+
+    # Stopping a stopped service succeeds on Linux; rc.d's onestop exits 1
+    # ("not running?"). Only stop what runs.
+    - name: "Check whether {{ service_name }} is running"
+      ansible.builtin.command:
+        argv: ["service", "{{ service_name }}", "onestatus"]
+      register: svc_running
+      changed_when: false
+      failed_when: false
+      when: action == 'stop'
+
     - name: "{{ action | capitalize }} {{ service_name }}"
       ansible.builtin.command:
-        argv: ["service", "{{ service_name }}", "{{ action }}"]
-      when: action in ['start', 'stop', 'restart']
+        argv: ["service", "{{ service_name }}", "{{ 'onestop' if action == 'stop' else action }}"]
+      when: action in ['start', 'restart'] or (action == 'stop' and svc_running.rc == 0)
       changed_when: true

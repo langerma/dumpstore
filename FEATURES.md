@@ -90,7 +90,6 @@
 |---------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
 | Scrub schedules ineffective on Debian/Ubuntu, "all pools" after removal on FreeBSD | Medium | [#223](https://github.com/langerma/dumpstore/issues/223) | Also patches shared OS files (ownership violation) |
 | `dumpstore.conf` patched by three playbooks plus Go without a lock | Medium | [#227](https://github.com/langerma/dumpstore/issues/227) | ACME settings not persisted |
-| `smb.conf` deployed without `testparm` or rollback | Medium | [#229](https://github.com/langerma/dumpstore/issues/229) | Plus move-home shell step; FreeBSD starts disabled services |
 | Linux iSCSI: no rollback, CHAP likely broken, backstore name collisions | Medium | [#230](https://github.com/langerma/dumpstore/issues/230) | Fedora saveconfig path |
 | Let's Encrypt certificates cannot be renewed from dumpstore | Medium | [#190](https://github.com/langerma/dumpstore/issues/190) | ACME settings not persisted; TLS-ALPN-01 needs port 443; no timer; cert loaded once |
 | Same-host proxy: `trusted_proxies: ["127.0.0.1/32"]` trusts every local user's `X-Remote-User` | Medium | [#212](https://github.com/langerma/dumpstore/issues/212) | Any local process can impersonate the admin; fixed by socket-scoped trust in #212. Until then: proxy on another host, or no shared shell access |

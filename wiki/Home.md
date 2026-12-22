@@ -29,7 +29,7 @@ dumpstore **manages** ZFS and sharing (SMB, NFS, iSCSI, wsdd, and the local user
 
 **Sharing**
 - NFS via the ZFS `sharenfs` property
-- SMB usershares, Samba users, `[homes]`, and Time Machine shares — dumpstore owns `smb.conf`
+- SMB usershares, Samba users, `[homes]`, and Time Machine shares — dumpstore owns `smb.conf`; every write is checked with `testparm` first and rolled back if Samba won't reload with it
 - Windows network discovery via wsdd, kept in sync with Samba's workgroup
 - iSCSI targets for zvols (`targetcli`/LIO on Linux, `ctld` on FreeBSD — dumpstore owns `/etc/ctl.conf`) with CHAP and initiator ACLs
 - Start, stop, enable, and disable Samba, NFS, iSCSI, and wsdd from the Services tab
