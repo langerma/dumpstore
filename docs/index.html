@@ -242,6 +242,24 @@
       line-height: 1.55;
     }
     .pool-card p strong { color: var(--text); }
+    .pool-card code { color: var(--text); font-size: 11px; }
+    .feature-group {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin: 1.75rem 0 0.75rem;
+    }
+    .feature-group:first-of-type { margin-top: 0; }
+    .planned-list { list-style: none; font-size: 12px; color: var(--text-muted); line-height: 1.9; }
+    .planned-list a { display: inline-block; min-width: 3.5em; }
+    .planned-list strong { color: var(--text); font-weight: 600; }
+    .feature-more {
+      margin-top: 1.25rem;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
 
     /* ── screenshots ── */
     .screenshot-grid {
@@ -478,330 +496,273 @@
       <h2>features</h2>
       <div class="divider"></div>
     </div>
+    <!-- Feature cards: one or two short sentences each. Details belong in
+         CHANGELOG.md, the wiki and FEATURES.md, not here (AGENTS.md). -->
+    <h3 class="feature-group">pools &amp; disks</h3>
     <div class="card-grid">
       <div class="pool-card">
         <div class="pool-card-header">
           <span class="pool-name">pool overview</span>
-          <span class="health-badge badge-green">ONLINE</span>
+          <span class="health-badge badge-green">zpool</span>
         </div>
-        <p>Health badges, usage bars, fragmentation, dedup ratio, and the full vdev tree per pool.</p>
+        <p>Health, capacity, fragmentation, dedup ratio, live I/O and the full vdev tree for every pool.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">pool lifecycle</span>
+          <span class="pool-name">pool create &amp; import</span>
           <span class="health-badge badge-green">create</span>
         </div>
-        <p>Create pools with a structured topology picker (mirror, raidz1-3, draid) and a role per unused disk (data, special, dedup, log, cache, spare), so the whole layout is one <code>zpool create</code>. Import exported pools (with force option). Export pools safely from the pool card.</p>
+        <p>Pick a topology (mirror, raidz1–3, draid) and give each unused disk a role: data, special, dedup, log, cache or spare. Import and export pools.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
           <span class="pool-name">pool expansion</span>
           <span class="health-badge badge-green">zpool add</span>
         </div>
-        <p>Add data vdevs (with irreversibility warning), special and dedup vdevs (mirrored by default, type-to-confirm), L2ARC cache, SLOG log (optionally mirrored), and hot spares. Remove cache/log/spare devices and special/dedup vdevs from the vdev tree. <code>special_small_blocks</code> is editable per dataset.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">scrub management</span>
-          <span class="health-badge badge-blue">scrub</span>
-        </div>
-        <p>Trigger and cancel pool scrubs. Last scrub time, status, and progress shown per pool. Per-pool scrub schedules (weekly, monthly or any cron expression) run on dumpstore's own scheduler; the OS's scrub job is shown read-only, and on Debian/Ubuntu a scheduled pool is excluded from it so it isn't scrubbed twice.</p>
+        <p>Add data, special, dedup, log, cache and spare vdevs later, and remove what zpool allows. Irreversible additions ask you to type the pool name to confirm.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
           <span class="pool-name">drive replacement</span>
-          <span class="health-badge badge-orange">resilver</span>
+          <span class="health-badge badge-green">resilver</span>
         </div>
-        <p>Replace a (faulted) device straight from the vdev tree with a picker of unused disks (disks in a pool are recognised by name, by-id path or FreeBSD GEOM label). Offline/online devices for maintenance. Resilver progress bar with live percentage and completion notification.</p>
+        <p>Replace, offline and online disks straight from the vdev tree, with live resilver progress.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">I/O statistics</span>
-          <span class="health-badge badge-blue">live</span>
+          <span class="pool-name">scrubs</span>
+          <span class="health-badge badge-green">scrub</span>
         </div>
-        <p>Read/write IOPS and bandwidth per pool — pushed via <strong>Server-Sent Events</strong> every 10 s. Falls back to REST polling as soon as the stream drops; the header badge shows <em>live</em> or <em>polling</em>.</p>
+        <p>Start and cancel scrubs, and schedule them per pool with cron. The OS's own scrub job is shown, never edited.</p>
       </div>
+      <div class="pool-card">
+        <div class="pool-card-header">
+          <span class="pool-name">S.M.A.R.T.</span>
+          <span class="health-badge badge-green">smartctl</span>
+        </div>
+        <p>Health verdict, temperature, power-on hours and error counters per drive, including disks behind RAID controllers.</p>
+      </div>
+    </div>
+    <h3 class="feature-group">datasets &amp; snapshots</h3>
+    <div class="card-grid">
       <div class="pool-card">
         <div class="pool-card-header">
           <span class="pool-name">dataset browser</span>
-          <span class="health-badge badge-blue">filesystem</span>
+          <span class="health-badge badge-blue">drawer</span>
         </div>
-        <p>Per-pool sections with health and capacity, collapsible depth-indented tree, usage bars, and status chips. Click any row for a <strong>slide-in detail drawer</strong>: inline property editing, sharing, permissions (ACLs and the mountpoint's owner:group), snapshots, and a separated danger zone. New datasets and volumes are created from the per-pool <strong>New Dataset</strong> dialog — filesystem or zvol, with size, block size, and initial property values (compression, quota, recordsize, sync, copies, …).</p>
+        <p>A per-pool tree with usage bars. Click a row and a slide-in drawer edits properties, sharing, permissions and snapshots in place.</p>
+      </div>
+      <div class="pool-card">
+        <div class="pool-card-header">
+          <span class="pool-name">create, rename, destroy</span>
+          <span class="health-badge badge-blue">zfs</span>
+        </div>
+        <p>Filesystems and zvols with initial properties. Destroy and rename are refused while a share, iSCSI target or replication task still uses the dataset.</p>
+      </div>
+      <div class="pool-card">
+        <div class="pool-card-header">
+          <span class="pool-name">quotas</span>
+          <span class="health-badge badge-blue">userspace</span>
+        </div>
+        <p>Per-user and per-group space usage and quotas.</p>
+      </div>
+      <div class="pool-card">
+        <div class="pool-card-header">
+          <span class="pool-name">zfs rewrite</span>
+          <span class="health-badge badge-blue">OpenZFS 2.3+</span>
+        </div>
+        <p>Apply changed compression, checksum or copies settings to data already on disk, as a background job.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
           <span class="pool-name">snapshots</span>
-          <span class="health-badge badge-green">snapshot</span>
+          <span class="health-badge badge-blue">snapshot</span>
         </div>
-        <p>Grouped into <strong>collapsible per-dataset sections</strong> with count, total size, and newest-age summaries. Relative ages per row, per-group bulk select with batch delete, create (with recursive option) — all with styled confirm dialogs.</p>
+        <p>Create (also recursively), browse grouped by dataset, clone, and delete in batches. Diff a snapshot against a later one or the live filesystem.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">user/group quotas</span>
-          <span class="health-badge badge-blue">userspace</span>
+          <span class="pool-name">auto-snapshots</span>
+          <span class="health-badge badge-blue">scheduler</span>
         </div>
-        <p>Per-user and per-group space consumption (<code>zfs userspace</code> / <code>zfs groupspace</code>) with inline quota set/remove.</p>
+        <p>A built-in scheduler for the <code>com.sun:auto-snapshot*</code> properties, so no zfs-auto-snapshot or zfstools is needed. One click takes over from the OS daemon and hands back.</p>
       </div>
+    </div>
+    <h3 class="feature-group">replication &amp; jobs</h3>
+    <div class="card-grid">
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">snapshot diff</span>
-          <span class="health-badge badge-blue">zfs diff</span>
+          <span class="pool-name">send / receive</span>
+          <span class="health-badge badge-orange">zfs send</span>
         </div>
-        <p>See what changed between a snapshot and a later snapshot or the live filesystem. Color-coded change types (added / removed / modified / renamed) with a path filter.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">dataset rewrite</span>
-          <span class="health-badge badge-blue">zfs rewrite</span>
-        </div>
-        <p>Apply updated properties (compression, checksum, copies) to data that is already on disk. Recurse, skip snapshot-shared, and skip clone-shared options. Runs as a background job in the Jobs tab; needs OpenZFS 2.3 or later and is refused up front otherwise.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">dataset rename</span>
-          <span class="health-badge badge-blue">zfs rename</span>
-        </div>
-        <p>Rename a dataset or volume in place. Same-parent constraint enforced — only the leaf name changes, the pool and parent path stay fixed. Backed by an Ansible playbook with full op-log feedback.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">snapshot clone</span>
-          <span class="health-badge badge-green">zfs clone</span>
-        </div>
-        <p>Create a new writable dataset from any existing snapshot. Pick the source snapshot and enter a name for the clone — the clone appears immediately in the dataset browser as an independent filesystem.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">snapshot send/receive</span>
-          <span class="health-badge badge-green">zfs send</span>
-        </div>
-        <p>Replicate a snapshot to another local pool or to a remote host over SSH. Dispatched as a background job — the op-log confirms the started job right away and the transfer is tracked in the Jobs tab with live status, runtime, output tails, and a cancel button. Optional incremental send picks a prior snapshot of the same dataset (<code>-i</code>); <code>--raw</code> preserves encryption. SSH keys must be pre-configured for the dumpstore service account; remote sends use <code>BatchMode=yes</code> so missing keys fail fast instead of hanging.</p>
+        <p>One-off transfers to another pool or over SSH, full or incremental, with <code>--raw</code> for encrypted datasets.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
           <span class="pool-name">scheduled replication</span>
-          <span class="health-badge badge-green">cron</span>
+          <span class="health-badge badge-orange">cron</span>
         </div>
-        <p>Cron-scheduled replication tasks (standard 5-field syntax with Vixie cron day semantics — <code>0</code> and <code>7</code> are Sunday — 1-minute resolution) for any dataset → dataset path, local or remote. Each fire snapshots the source as <code>dumpstore-repl-&lt;task id&gt;-YYYY-MM-DD_HH-MM-SS</code>, places a hold for the duration of the transfer, picks the most recent common <code>dumpstore-repl-*</code> for an incremental send, dispatches the pipeline via the jobs runner, releases the hold, and prunes replication snapshots on both the destination and the source to a configurable retention count (only the task's own snapshots, never the incremental base). A separate Replication tab lists tasks; runs surface in the Jobs tab tagged <code>replication.run</code> (target pruning runs as part of it); a "Run now" button fires off-schedule. At most one run per task is in flight at a time — a scheduled fire during a running transfer is skipped and "Run now" answers 409; retention counts are at least 1, so the next incremental base is never pruned, and recursive tasks prune child snapshots together with the parent. A run that fails (unreachable target, failed transfer) destroys its own snapshot, so a broken task can't fill the source pool, and every <code>zfs</code>/<code>ssh</code> call is time-bounded, with SSH keepalives, so a dead target fails the run instead of blocking the task.</p>
+        <p>Cron-scheduled tasks with holds, automatic incremental bases and per-task retention on both sides. One run per task at a time, and a failed run cleans up after itself.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
           <span class="pool-name">background jobs</span>
-          <span class="health-badge badge-blue">jobs runner</span>
+          <span class="health-badge badge-orange">jobs</span>
         </div>
-        <p>Long-running data-plane operations (snapshot send/receive, replication runs, <code>zfs rewrite</code>) run outside Ansible via the jobs manager. Each job runs in its own process group; cancel sends SIGTERM to the whole group — still reaching <code>zfs recv</code> after <code>zfs send</code> has exited — and escalates to SIGKILL after a 10 s grace — the escalation is dropped when the job exits, and a job that completed on its own keeps its real status even if a cancel races it. Status, runtime, exit code, and the last 64 KiB of stdout/stderr are surfaced in the Jobs tab. Records are persisted to disk so status survives a service restart — any job that was running at shutdown is rewritten as <code>interrupted</code> unless it completed successfully inside the shutdown grace window, which keeps its success status — and shutdown actively terminates every running job's process group (SIGTERM, SIGKILL after a 5&nbsp;s grace), so no transfer is orphaned on platforms whose init system does not kill the service's children.</p>
+        <p>Long transfers run as cancellable jobs. Status and output survive a restart, and shutdown never leaves a transfer orphaned.</p>
+      </div>
+    </div>
+    <h3 class="feature-group">sharing</h3>
+    <div class="card-grid">
+      <div class="pool-card">
+        <div class="pool-card-header">
+          <span class="pool-name">SMB</span>
+          <span class="health-badge badge-purple">samba</span>
+        </div>
+        <p>Per-dataset shares, Samba users and <code>[homes]</code>. dumpstore owns <code>smb.conf</code>: rendered from a template and checked with <code>testparm</code> before every reload.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">user management</span>
-          <span class="health-badge badge-blue">users</span>
+          <span class="pool-name">Time Machine</span>
+          <span class="health-badge badge-purple">vfs_fruit</span>
         </div>
-        <p>Create, edit (shell, password, groups, home directory, SSH authorized keys, Samba password sync), and delete local users; an edit only changes the fields it sets, so a shell or password change never drops supplementary groups. System accounts (uid &lt; 1000) hidden by default — toggle to reveal. <code>authorized_keys</code> is edited in Go, confined to the user's home and replaced atomically; a symlinked or hard-linked key file is refused rather than followed as root.</p>
+        <p>macOS backup targets, each on its own dataset, with an optional size limit.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">group management</span>
-          <span class="health-badge badge-blue">groups</span>
+          <span class="pool-name">NFS</span>
+          <span class="health-badge badge-purple">sharenfs</span>
         </div>
-        <p>Create, edit (name, GID, members), and delete local groups. System groups hidden by default with the same toggle.</p>
+        <p>Per-dataset exports through the ZFS <code>sharenfs</code> property.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">ACL management</span>
-          <span class="health-badge badge-orange">POSIX / NFSv4</span>
+          <span class="pool-name">iSCSI</span>
+          <span class="health-badge badge-purple">LIO / ctld</span>
         </div>
-        <p>View, add, and remove POSIX and NFSv4 ACL entries per dataset — NFSv4 on FreeBSD via the base <code>getfacl</code>/<code>setfacl</code>. One-click <code>acltype</code> enable. Recursive apply.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">NFS sharing</span>
-          <span class="health-badge badge-green">sharenfs</span>
-        </div>
-        <p>Enable, configure, and disable NFS sharing per dataset via the ZFS <strong>sharenfs</strong> property. Cross-platform (Linux &amp; FreeBSD).</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">SMB sharing</span>
-          <span class="health-badge badge-blue">usershares</span>
-        </div>
-        <p>Samba usershares per dataset. Manage Samba users. dumpstore takes full ownership of <code>smb.conf</code> — rendered from a template on every write. Every write is checked with <code>testparm</code> before it's deployed and rolled back if Samba won't reload with it. All sub-features gated behind one-time initialisation, which backs up an existing <code>smb.conf</code> (a distro default included) to <code>smb.conf.pre-dumpstore</code>; directories created automatically on apply. A dataset that a share (or an iSCSI target or replication task) still points at can't be destroyed, renamed, or re-mounted — the op-log lists the blockers; leftover shares whose path is gone are shown for cleanup.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">SMB home shares</span>
-          <span class="health-badge badge-blue">[homes]</span>
-        </div>
-        <p>Enable the Samba <code>[homes]</code> section so each authenticated user gets a personal share mapped to a subdirectory. Pick a ZFS dataset as base path or specify a custom path. Base directory created automatically on apply.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">Time Machine shares</span>
-          <span class="health-badge badge-blue">vfs_fruit</span>
-        </div>
-        <p>Create Samba shares configured as macOS Time Machine backup targets using <code>vfs_fruit</code>. Multiple named shares each backed by a different ZFS dataset. Configurable max size quota and valid users; target directory created automatically on apply.</p>
+        <p>Expose zvols as targets with CHAP and initiator ACLs: targetcli on Linux, an owned <code>/etc/ctl.conf</code> on FreeBSD.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
           <span class="pool-name">Windows discovery</span>
-          <span class="health-badge badge-blue">wsdd</span>
+          <span class="health-badge badge-purple">wsdd</span>
         </div>
-        <p>wsdd lists the host in the Windows Network view under Samba's workgroup. dumpstore renders its options from <code>smb.conf</code> on every Samba change (Linux) and restarts it only when they changed; on FreeBSD the rc.d script reads <code>smb4.conf</code> directly. Status and install hint in the SMB section, start/stop in Services.</p>
+        <p>The host shows up in the Windows Network view, kept in sync with Samba's workgroup.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">auto-snapshot scheduling</span>
-          <span class="health-badge badge-green">com.sun:auto-snapshot</span>
+          <span class="pool-name">services</span>
+          <span class="health-badge badge-purple">systemd / rc.d</span>
         </div>
-        <p>Manage <code>com.sun:auto-snapshot*</code> ZFS properties per dataset. dumpstore runs the bucket snapshots itself via the built-in 5-field cron scheduler — no <code>zfs-auto-snapshot</code> or <code>zfstools</code> daemon required. Inheritance honoured correctly on FreeBSD (fixes the upstream <code>zfstools</code> bug). Buckets set to <code>true</code> for zfs-auto-snapshot keep working after a takeover, with its default keep counts. One-click takeover/release for hosts where the OS daemon is still active — both the cron and systemd-timer packaging of <code>zfs-auto-snapshot</code> on Linux and the <code>zfs-periodic</code> switches on FreeBSD; release restores exactly what takeover disabled. <code>zfstools</code> run from a crontab is detected, but dumpstore doesn't edit crontabs: remove its lines, then take over. Unlike <code>zfs-auto-snapshot</code>'s opt-out model, the built-in scheduler is opt-in: a dataset is snapshotted only when <code>com.sun:auto-snapshot=true</code> and the bucket has a keep-count. Button state updates live via SSE (<code>autosnapshot.query</code>, <code>autosnap.status</code>).</p>
+        <p>Start, stop, enable and disable Samba, NFS, iSCSI and wsdd, with live status.</p>
+      </div>
+    </div>
+    <h3 class="feature-group">users &amp; permissions</h3>
+    <div class="card-grid">
+      <div class="pool-card">
+        <div class="pool-card-header">
+          <span class="pool-name">users &amp; groups</span>
+          <span class="health-badge badge-blue">passwd</span>
+        </div>
+        <p>Local users and groups, with SSH keys and Samba password sync. System accounts are hidden by default.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">iSCSI target management</span>
-          <span class="health-badge badge-blue">targetcli / ctld</span>
+          <span class="pool-name">ACLs</span>
+          <span class="health-badge badge-blue">POSIX / NFSv4</span>
         </div>
-        <p>Expose ZFS volumes as iSCSI targets. Per-zvol dialog with auto-generated IQN (editable), portal IP/port, auth mode (None or CHAP with credentials), and initiator ACL list. Backed by <strong>targetcli</strong>/LIO on Linux (Debian/Ubuntu and Fedora/RHEL; a failed create is rolled back, CHAP applies to each initiator ACL) and <strong>ctld</strong> on FreeBSD, where dumpstore renders <code>/etc/ctl.conf</code> whole from a template after a one-time init (existing targets are imported, the old file is backed up).</p>
+        <p>Edit POSIX and NFSv4 ACLs per dataset, with recursive apply.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">Service management</span>
-          <span class="health-badge badge-blue">systemd / rc.d</span>
+          <span class="pool-name">mountpoint owner</span>
+          <span class="health-badge badge-blue">chown</span>
         </div>
-        <p>Start, stop, restart, enable, and disable Samba, NFS, and iSCSI from the Services tab; on FreeBSD the running state is read from the daemon process, since rc.d's status exit code isn't reliable. Live status badges update via SSE every 10 s. Mutations go through Ansible playbooks with full op-log display. Stopping NFS surfaces a client-disconnect warning.</p>
+        <p>Set a dataset's owner and group. Refused on unmounted datasets and symlinks, so root never follows a planted link.</p>
+      </div>
+    </div>
+    <h3 class="feature-group">security &amp; operation</h3>
+    <div class="card-grid">
+      <div class="pool-card">
+        <div class="pool-card-header">
+          <span class="pool-name">authentication</span>
+          <span class="health-badge badge-green">argon2id</span>
+        </div>
+        <p>Password login with rate limiting, or delegation to a trusted reverse proxy. Cross-site writes are refused, and without a password dumpstore listens on localhost only.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">Reference guard</span>
-          <span class="health-badge badge-green">safety</span>
+          <span class="pool-name">TLS</span>
+          <span class="health-badge badge-green">HTTPS</span>
         </div>
-        <p>Destroying, renaming, or re-mounting a dataset is refused with a list of blockers while an SMB usershare, <code>[homes]</code>, Time Machine share, iSCSI target, or replication task still points at it (or at a descendant). Fails closed: if a consumer's config can't be read, nothing is destroyed.</p>
+        <p>Self-signed, existing or ACME (lego) certificates. Renewal is manual for now (<a href="https://github.com/langerma/dumpstore/issues/190">#190</a>).</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">Per-operation progress</span>
-          <span class="health-badge badge-blue">X-Operation-ID</span>
+          <span class="pool-name">operation log</span>
+          <span class="health-badge badge-green">op-log</span>
         </div>
-        <p>Every write gets an operation ID; a playbook step that failed under <code>ignore_errors</code> shows as <em>ignored</em> and doesn't fail the write, and a timed-out playbook is stopped together with its module processes. Live op-log steps are tagged with it, so each tab and client sees only its own operation's progress, even when several run at once. If the connection drops mid-write, the UI fetches the missing steps and the final result from <code>GET /api/v1/operations/{id}</code>, and a write the browser retransmits is refused instead of running twice. If the refresh after a successful write fails, the view keeps what it showed and says so; it never empties a list as if the data were gone.</p>
+        <p>Every write streams its steps live to the tab that started it, and its result survives a dropped connection.</p>
       </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">TLS / HTTPS</span>
-          <span class="health-badge badge-blue">--tls</span>
-        </div>
-        <p>Enable HTTPS with <code>--tls</code>. Generate a self-signed ECDSA-P256 certificate via the UI (openssl, via Ansible), load an existing cert from disk (Let's Encrypt, Certbot, acme.sh), or issue one via <strong>lego</strong> (ACME / Let's Encrypt, TLS-ALPN-01 on port 443). HTTPS listens on <code>--tls-port</code> (443) with an HTTP → HTTPS redirect on <code>--http-port</code> (80); the certificate is loaded at startup, so restart after changing it. ACME renewal is not automated — renew with <code>lego</code> and restart. Cert status card shows CN, SANs, and expiry countdown.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">S.M.A.R.T. health</span>
-          <span class="health-badge badge-green">smartctl</span>
-        </div>
-        <p>Overall verdict (passed, failed, or unknown when the drive reports none), temperature, power-on hours, reallocated sectors, pending sectors, and uncorrectable errors per drive. Disks behind a RAID controller (<code>megaraid,N</code>) are read one by one; all others, SATA behind an HBA included, are autodetected by smartctl.</p>
-      </div>
+    </div>
+    <h3 class="feature-group">system, observability &amp; API</h3>
+    <div class="card-grid">
       <div class="pool-card">
         <div class="pool-card-header">
           <span class="pool-name">system info</span>
-          <span class="health-badge badge-blue">sysinfo</span>
+          <span class="health-badge badge-purple">sysinfo</span>
         </div>
-        <p>Hostname, OS, kernel, CPU, uptime, load averages, and process stats. The software inventory distinguishes required tools (ZFS, Ansible, Python) from optional ones, names the feature each optional tool unlocks, and flags a missing required tool with a red badge. Platform warnings surface common misconfigurations (e.g. FreeBSD: ZFS kernel module not loaded). Software probes are cached for 5 minutes.</p>
+        <p>Host, OS, CPU, load and network interfaces, plus which optional tools are installed and what each one unlocks.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">network interfaces</span>
-          <span class="health-badge badge-blue">network</span>
+          <span class="pool-name">live updates</span>
+          <span class="health-badge badge-purple">SSE</span>
         </div>
-        <p>Read-only overview of all network interfaces: state (up/down), MAC, MTU, IPv4/IPv6 addresses, link speed, and RX/TX byte counters. Virtual and loopback interfaces are shown but muted.</p>
+        <p>Every tab updates over Server-Sent Events, including per-pool IOPS and bandwidth, and falls back to polling when the stream drops.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">mountpoint ownership</span>
-          <span class="health-badge badge-blue">chown</span>
-        </div>
-        <p>View and set the owner and group of a dataset's mountpoint directly from the dataset browser — refused for an unmounted dataset or a symlinked mountpoint, so root never follows a planted link. Backed by an Ansible playbook with full op-log feedback.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">OpenAPI 3.1 API</span>
-          <span class="health-badge badge-purple">/api/v1</span>
-        </div>
-        <p>A versioned HTTP API with an OpenAPI 3.1 description generated from the server's own route registry (<code>/api/v1/openapi.json</code>): typed request and response schemas and documented error statuses for every operation. CI generates and type-checks a TypeScript SDK from it with <a href="https://github.com/cloudflare/forge" style="color:var(--accent)">Forge</a>.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">Prometheus metrics</span>
+          <span class="pool-name">Prometheus</span>
           <span class="health-badge badge-purple">/metrics</span>
         </div>
-        <p><code>GET /metrics</code>, always on and unauthenticated by default: HTTP request counters and latency histograms (per route), run counters and durations for both write lanes (Ansible playbooks and in-process <code>zfs</code>/<code>zpool</code> commands), Go runtime, and build info. Pool and disk metrics are left to <code>node_exporter</code> / <code>zfs_exporter</code>. <a href="https://github.com/langerma/dumpstore/wiki/Observability" style="color:var(--accent)">Metric reference →</a></p>
+        <p>Request, playbook and command metrics. Pool and disk metrics are left to zfs_exporter and node_exporter. <a href="https://github.com/langerma/dumpstore/wiki/Observability">reference&nbsp;→</a></p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">OpenTelemetry export</span>
+          <span class="pool-name">OpenTelemetry</span>
           <span class="health-badge badge-purple">OTLP</span>
         </div>
-        <p>Set <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> and dumpstore pushes traces (per-request spans named after the route, Ansible/ops child spans, background job/replication/autosnap spans), logs with <code>trace_id</code> correlation, and metrics (everything on <code>/metrics</code> plus Go runtime and HTTP server metrics) to any OTLP collector (Grafana Alloy, OpenTelemetry Collector, Tempo/Loki/Mimir, Jaeger). No-op without the env var; the System tab shows whether export is active.</p>
-        <pre style="margin-top:0.6rem;font-size:0.78rem;white-space:pre-wrap"># systemd: systemctl edit dumpstore
-Environment=OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4318
-# FreeBSD
-sysrc dumpstore_env="OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4318"</pre>
-        <p><a href="https://github.com/langerma/dumpstore/wiki/Observability" style="color:var(--accent)">Variables, span names, log format →</a></p>
+        <p>Traces, logs and metrics to any OTLP collector once <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is set. <a href="https://github.com/langerma/dumpstore/wiki/Observability">setup&nbsp;→</a></p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">Request ID correlation</span>
-          <span class="health-badge badge-green">logging</span>
+          <span class="pool-name">logs &amp; audit</span>
+          <span class="health-badge badge-purple">journald</span>
         </div>
-        <p>Every request gets a unique <code>req_id</code> that appears on all log lines for that request — errors, warnings, and the access log line — so you can reconstruct the full lifecycle of any concurrent request. Reads <code>X-Request-ID</code> from upstream proxies (nginx, Traefik) and echoes it back on the response.</p>
+        <p>A request ID on every log line and an audit entry for every write.</p>
       </div>
-
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">Audit logging</span>
-          <span class="health-badge badge-green">logging</span>
+          <span class="pool-name">HTTP API</span>
+          <span class="health-badge badge-purple">/api/v1</span>
         </div>
-        <p>Every mutating operation (dataset, snapshot, user, group, ACL, SMB, iSCSI, scrub) emits a structured <code>slog</code> audit line with <code>remote_ip</code>, <code>action</code> (e.g. <code>dataset.create</code>), <code>target</code> resource, and <code>outcome</code> (<code>ok</code>/<code>err</code>). The <code>req_id</code> is included automatically, linking the audit entry to the full request log.</p>
-      </div>
-
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">Authentication</span>
-          <span class="health-badge badge-green">security</span>
-        </div>
-        <p>Session-based login with a argon2id-hashed password stored in <code>/etc/dumpstore/dumpstore.conf</code> (Linux) / <code>/usr/local/etc/dumpstore/dumpstore.conf</code> (FreeBSD). Set up during install via <code>--set-password</code>. Per-IP rate limiting (10 failed attempts/60 s). Connection timeouts on every listener, a 1&nbsp;MiB cap on request bodies, and cross-site writes refused (<code>Sec-Fetch-Site</code>/<code>Origin</code> check plus JSON-only bodies), so a web page can't drive the API with the admin's credentials. Paths with <code>.</code>/<code>..</code> segments, even percent-encoded, are refused before the auth check, so a public prefix like <code>/metrics</code> can't be used to reach anything else. Reverse proxy delegation via <code>X-Remote-User</code> from trusted CIDRs; behind such a proxy the login limit counts per client (<code>X-Forwarded-For</code>) and the session cookie is <code>Secure</code> when the proxy terminates TLS. No password configured? The service binds to loopback only until one is set. Change password or username any time from the Users &amp; Groups tab — both require the current password and end every session. Settings are written to <code>dumpstore.conf</code> as one locked whole-file write, so concurrent changes can't overwrite each other. The login page doesn't reveal the admin username.</p>
+        <p>A versioned API with an OpenAPI 3.1 spec generated from the code. <a href="https://github.com/langerma/dumpstore/blob/main/api/openapi.json">openapi.json&nbsp;→</a></p>
       </div>
     </div>
+    <p class="feature-more">Every feature with the version it shipped in: <a href="https://github.com/langerma/dumpstore/blob/main/FEATURES.md">FEATURES.md</a> · what changed in each release: <a href="https://github.com/langerma/dumpstore/blob/main/CHANGELOG.md">CHANGELOG.md</a></p>
 
     <div class="section-header" style="margin-top:2rem;">
       <h2>planned</h2>
       <div class="divider"></div>
     </div>
-    <div class="card-grid">
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">proxy-fronted mode</span>
-          <span class="health-badge badge-blue"><a href="https://github.com/langerma/dumpstore/issues/212" style="color:inherit">#212</a></span>
-        </div>
-        <p>Unix-socket listener with identity trusted only over the socket, plus tested reverse proxy + SSO setups (Caddy/Authelia, Traefik, nginx/oauth2-proxy).</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">FreeBSD port</span>
-          <span class="health-badge badge-blue"><a href="https://github.com/langerma/dumpstore/issues/89" style="color:inherit">#89</a></span>
-        </div>
-        <p><code>sysutils/dumpstore</code> in the ports tree.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">ZFS native encryption</span>
-          <span class="health-badge badge-blue"><a href="https://github.com/langerma/dumpstore/issues/20" style="color:inherit">#20</a></span>
-        </div>
-        <p>Load/unload keys and show key status per dataset.</p>
-      </div>
-      <div class="pool-card">
-        <div class="pool-card-header">
-          <span class="pool-name">OTEL: ZFS read spans</span>
-          <span class="health-badge badge-blue"><a href="https://github.com/langerma/dumpstore/issues/167" style="color:inherit">#167</a></span>
-        </div>
-        <p>Child spans for the <code>zfs</code>/<code>zpool</code> read commands.</p>
-      </div>
-    </div>
+    <ul class="planned-list">
+      <li><a href="https://github.com/langerma/dumpstore/issues/20">#20</a> <strong>ZFS native encryption</strong> — load and unload keys, show key status per dataset</li>
+      <li><a href="https://github.com/langerma/dumpstore/issues/190">#190</a> <strong>certificate renewal</strong> — renew Let's Encrypt certificates from dumpstore</li>
+      <li><a href="https://github.com/langerma/dumpstore/issues/212">#212</a> <strong>proxy-fronted mode</strong> — unix-socket listener and tested reverse proxy + SSO setups</li>
+      <li><a href="https://github.com/langerma/dumpstore/issues/89">#89</a> <strong>FreeBSD port</strong> — <code>sysutils/dumpstore</code> in the ports tree</li>
+      <li><a href="https://github.com/langerma/dumpstore/issues/167">#167</a> <strong>OTEL read spans</strong> — child spans for the <code>zfs</code>/<code>zpool</code> read commands</li>
+    </ul>
   </section>
 
   <!-- WHY -->
@@ -877,6 +838,16 @@ sysrc dumpstore_env="OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4318"</pre>
         <img src="https://raw.githubusercontent.com/langerma/dumpstore/main/screenshots/services.png"
           alt="Services" loading="lazy">
         <div class="screenshot-caption">services</div>
+      </div>
+      <div class="screenshot-card">
+        <img src="https://raw.githubusercontent.com/langerma/dumpstore/main/screenshots/replication.png"
+          alt="Scheduled replication tasks" loading="lazy">
+        <div class="screenshot-caption">replication</div>
+      </div>
+      <div class="screenshot-card">
+        <img src="https://raw.githubusercontent.com/langerma/dumpstore/main/screenshots/jobs.png"
+          alt="Background jobs" loading="lazy">
+        <div class="screenshot-caption">background jobs</div>
       </div>
     </div>
   </section>
@@ -1037,7 +1008,7 @@ sudo ./dumpstore -addr :8080 -dir .</pre>
       <div class="divider"></div>
     </div>
     <p style="max-width:640px;line-height:1.6;color:var(--text-muted)">
-      dumpstore has built-in session-based authentication. A argon2id-hashed password is set during install and stored in
+      dumpstore has built-in session-based authentication. An argon2id-hashed password is set during install and stored in
       <code>/etc/dumpstore/dumpstore.conf</code> (Linux) / <code>/usr/local/etc/dumpstore/dumpstore.conf</code> (FreeBSD). If no password is configured the service binds to <code>127.0.0.1</code> only.
       Values handed to the Ansible playbooks (passwords included) travel in a root-only temporary file, not on the command line, and are marked <code>!unsafe</code> so Ansible never evaluates them as templates. Linux iSCSI CHAP credentials additionally travel through <code>targetcli</code>'s stdin, so no secret appears in any process's arguments, and every task that handles a secret runs with <code>no_log</code>, so it never reaches the op-log, the live event stream or the journal.
       dumpstore runs as root (required for ZFS). See <a href="https://github.com/langerma/dumpstore/blob/main/SECURITY.md" style="color:var(--accent)">SECURITY.md</a>

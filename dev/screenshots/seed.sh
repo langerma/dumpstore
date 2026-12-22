@@ -120,15 +120,25 @@ for j in json.load(sys.stdin):
 	api POST /api/v1/replication/tasks "{\"name\":\"documents-nightly\",\"source\":\"$POOL/documents\",\"target\":\"$POOL/backups/documents\",\"schedule\":\"0 3 * * *\",\"retention_count\":7}"
 	id=$(curl -fsS -b "$CK" "$URL/api/v1/replication/tasks" | python3 -c 'import json,sys; print(next(t["id"] for t in json.load(sys.stdin) if t["name"]=="documents-nightly"))')
 	api POST "/api/v1/replication/tasks/$id/run"
-	api PUT "/api/v1/pools/$POOL/scrub-schedule"
+	api PUT "/api/v1/pools/$POOL/scrub-schedule" '{"schedule":"0 3 * * 0"}'
 	zpool scrub -w "$POOL"
 	echo "==> seeded"
 }
 
 down() {
 	login
+	# capture.mjs adds a log, cache and spare to tank and removes them again;
+	# if it died in between, take them out here.
+	for d in vdc vdd vde; do
+		if zpool status "$POOL" | grep -qw "$d"; then zpool remove "$POOL" "$d"; fi
+	done
 	id=$(curl -fsS -b "$CK" "$URL/api/v1/replication/tasks" | python3 -c 'import json,sys; print(next((t["id"] for t in json.load(sys.stdin) if t["name"]=="documents-nightly"), ""))')
 	[ -n "$id" ] && api DELETE "/api/v1/replication/tasks/$id"
+	# The demo task's finished runs would pile up in the Jobs tab across captures.
+	curl -fsS -b "$CK" "$URL/api/v1/jobs" | python3 -c 'import json,sys
+for j in json.load(sys.stdin):
+    if "'"$POOL"'/backups/documents" in j["args"] and j["status"] not in ("running", "queued"): print(j["id"])' |
+		while read -r jid; do api DELETE "/api/v1/jobs/$jid"; done
 	api DELETE "/api/v1/iscsi/targets/iqn.2026-10.lan.nas:win11" || true
 	api DELETE /api/v1/smb/timemachine/timemachine || true
 	api DELETE /api/v1/smb/homes || true

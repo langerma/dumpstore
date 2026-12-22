@@ -149,3 +149,12 @@ A quick `grep -n '<id>' static/index.html` and `grep -n 'function <cb>' static/a
 2. Record that real output as the test fixture, so the test checks the hardware's behaviour, not mine.
 3. Keep the old, proven call as the default and narrow the new behaviour to the case that needs it (here: `-d` only for controller types).
 4. An API change that alters a field's meaning (`passed` became nullable) ships with the UI that reads it — static files must be revalidated (`Cache-Control: no-cache`), or old JS meets the new API.
+
+## 15. `check-docs` forces a docs edit, not a longer card
+
+**Mistake:** Every code PR has to touch `docs/index.html` and README.md (`check-docs`), and PR after PR satisfied it by appending that PR's details to an existing feature card or bullet. After v0.4.0 the homepage had cards of 1,000+ characters (replication, background jobs, authentication, auto-snapshot) next to one-liners. The maintainer called them gross, and they read as a changelog.
+
+**Rule:**
+1. A homepage card is one or two sentences about what the feature *is*; a README / `wiki/Home.md` bullet is one line. Edit them only when that description becomes wrong or a feature is new.
+2. Hardening, edge cases, error codes and issue numbers belong in CHANGELOG.md, the relevant wiki page and FEATURES.md.
+3. When a PR touches a card, render the features section (headless Chrome, see lesson 7) and check that no card is out of proportion to its neighbours and that no group leaves an orphan card in the 3-column grid.

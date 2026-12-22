@@ -70,6 +70,7 @@ The test: *does the feature make dumpstore better at running ZFS + shares, or do
 ### Docs & branch hygiene
 - **Always create a feature branch** before implementing anything — `git checkout -b feat/<name>`.
 - **Keep README.md, docs/index.html, and wiki/ up to date** whenever routes, features, architecture, or project layout change.
+- **Feature summaries stay short.** A homepage card (`docs/index.html`) is one or two sentences, and a README / `wiki/Home.md` feature bullet is one line. Updating them for a PR means correcting what a feature *is*; hardening details, edge cases and issue numbers go to CHANGELOG.md, the wiki pages and FEATURES.md. Keep every homepage group a multiple of three cards, so the desktop grid has no orphan row.
 
 ---
 

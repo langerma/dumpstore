@@ -349,15 +349,15 @@
       </p>
       <label class="checkbox-label">
         <input type="checkbox" id="rewrite-recursive">
-        Recurse into subdirectories and child datasets (<code>-r</code>)
+        <span>Recurse into subdirectories and child datasets (<code>-r</code>)</span>
       </label>
       <label class="checkbox-label">
         <input type="checkbox" id="rewrite-skip-snap">
-        Skip blocks shared with snapshots (<code>-S</code>)
+        <span>Skip blocks shared with snapshots (<code>-S</code>)</span>
       </label>
       <label class="checkbox-label">
         <input type="checkbox" id="rewrite-skip-clone">
-        Skip blocks shared via block cloning (<code>-C</code>)
+        <span>Skip blocks shared via block cloning (<code>-C</code>)</span>
       </label>
     </div>
     <div class="dialog-actions">
@@ -1039,8 +1039,8 @@
       </div>
       <label class="checkbox-label" style="margin-top:0.75rem">
         <input type="checkbox" id="importPoolForce">
-        Force import (<code>-f</code>) — needed when the pool was not cleanly
-        exported or belonged to another system
+        <span>Force import (<code>-f</code>) — needed when the pool was not cleanly
+        exported or belonged to another system</span>
       </label>
       <div class="dialog-actions">
         <button type="button" id="importPoolCancelBtn" class="btn-secondary">Cancel</button>
@@ -1369,38 +1369,40 @@
   <dialog id="replDialog">
     <h3 id="replDialogTitle">New replication task</h3>
     <form id="replForm">
-      <fieldset class="form-grid">
-        <input type="hidden" id="repl-id">
-        <label>Name
-          <input type="text" id="repl-name" placeholder="nightly-backup" required spellcheck="false">
-        </label>
-        <label>Source dataset
-          <input type="text" id="repl-source" placeholder="tank/data" required spellcheck="false">
-        </label>
-        <label>Target dataset
-          <input type="text" id="repl-target" placeholder="backup/data" required spellcheck="false">
-        </label>
-        <label>Remote (optional)
-          <input type="text" id="repl-remote" placeholder="user@host (leave blank for local)" spellcheck="false">
-        </label>
-        <label>Schedule (cron, 5 fields)
-          <input type="text" id="repl-schedule" placeholder="0 3 * * *" required spellcheck="false">
-        </label>
-        <p class="field-note" style="grid-column: 1 / -1; margin:0">
-          Examples: <code>*/5 * * * *</code> every 5 min · <code>0 * * * *</code> hourly · <code>0 3 * * *</code> daily 03:00 · <code>0 3 * * 0</code> Sundays 03:00.
-        </p>
-        <label>Retention (destination snapshots to keep)
-          <input type="number" id="repl-retention" min="1" value="7" required>
-        </label>
-        <label class="checkbox-label">
-          <input type="checkbox" id="repl-raw"> Raw send (<code>--raw</code>; required for encrypted datasets)
-        </label>
-        <label class="checkbox-label">
-          <input type="checkbox" id="repl-recursive"> Recursive (<code>-R</code>; include child datasets)
-        </label>
-        <label class="checkbox-label">
-          <input type="checkbox" id="repl-enabled" checked> Enabled
-        </label>
+      <fieldset class="form-section">
+        <div class="form-grid">
+          <input type="hidden" id="repl-id">
+          <label>Name
+            <input type="text" id="repl-name" placeholder="nightly-backup" required spellcheck="false">
+          </label>
+          <label>Source dataset
+            <input type="text" id="repl-source" placeholder="tank/data" required spellcheck="false">
+          </label>
+          <label>Target dataset
+            <input type="text" id="repl-target" placeholder="backup/data" required spellcheck="false">
+          </label>
+          <label>Remote (optional)
+            <input type="text" id="repl-remote" placeholder="user@host (leave blank for local)" spellcheck="false">
+          </label>
+          <label>Schedule (cron, 5 fields)
+            <input type="text" id="repl-schedule" placeholder="0 3 * * *" required spellcheck="false">
+          </label>
+          <p class="field-note" style="grid-column: 1 / -1; margin:0">
+            Examples: <code>*/5 * * * *</code> every 5 min · <code>0 * * * *</code> hourly · <code>0 3 * * *</code> daily 03:00 · <code>0 3 * * 0</code> Sundays 03:00.
+          </p>
+          <label>Retention (destination snapshots to keep)
+            <input type="number" id="repl-retention" min="1" value="7" required>
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="repl-raw"> <span>Raw send (<code>--raw</code>; required for encrypted datasets)</span>
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="repl-recursive"> <span>Recursive (<code>-R</code>; include child datasets)</span>
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="repl-enabled" checked> <span>Enabled</span>
+          </label>
+        </div>
       </fieldset>
       <div class="dialog-actions">
         <button type="button" id="replCancelBtn" class="btn-secondary">Cancel</button>

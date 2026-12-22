@@ -405,6 +405,7 @@ td {
 }
 td.muted { color: var(--text-muted); }
 td.mono { font-family: var(--font); }
+td.job-target { max-width: 36rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 tr.row-muted td { color: var(--text-muted); opacity: 0.6; }
 
 .type-badge {
@@ -972,7 +973,10 @@ dialog .form-row > .device-picker { margin-top: 4px; }
 }
 .drawer-close:hover { color: var(--text); background: var(--border); }
 .drawer-body { overflow-y: auto; padding: 1rem; flex: 1; }
-.drawer-body .form-section { margin-bottom: 0.75rem; }
+/* A fieldset is min-content wide by default; without min-width: 0 a long
+   nowrap value (sharenfs) widens the section past the drawer instead of
+   ellipsizing (#324). */
+.drawer-body .form-section { margin-bottom: 0.75rem; min-width: 0; }
 .drawer-summary-grid { margin-bottom: 0.75rem; }
 .drawer-usage-text { font-size: 0.8rem; margin: 0.25rem 0 0.75rem; }
 .drawer-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0; }

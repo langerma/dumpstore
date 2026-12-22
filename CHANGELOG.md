@@ -8,6 +8,9 @@ All notable changes to this project will be documented here.
 
 - Replication: destination pruning is task-scoped like the source (#221 applies on the target side too) — a task sharing its destination with another task can no longer destroy that task's newest snapshot (its incremental base), and the snapshot just received is never destroyed.
 - Jobs: pipeline failures record the real exit code instead of -1 (the pipeline wrapper hid `*exec.ExitError` from the type assertion), and a transfer that completed during the shutdown grace window keeps its success status instead of being recorded as `interrupted` — replication no longer discards a fully sent snapshot whose transfer succeeded.
+- Replication: the task list carries each task's latest run, so *Last run* no longer says "never" after successful runs (#321). The list used to strip `last_runs` entirely while the tab read it from there; full history stays at `/history`.
+- Jobs tab: replication runs show `source → target` (the generated snapshot name is in the tooltip) instead of repeating the job type, and remote sends show the right host — the target column read the host from a fixed argv position, which turned into `-o` once ssh got keepalive options (#322).
+- UI: checkbox labels with inline code (replication, rewrite and import pool dialogs) no longer break into columns, the replication dialog has the same section frame as the others (#323), and a long `sharenfs` value is ellipsized instead of pushing the drawer's *Configure…* buttons off the edge (#324).
 
 ## [v0.4.0] — 2026-12-22
 

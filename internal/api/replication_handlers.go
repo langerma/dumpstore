@@ -14,10 +14,14 @@ import (
 // listReplication handles GET /api/v1/replication/tasks.
 func (h *Handler) listReplication(context.Context, struct{}) ([]replication.Task, error) {
 	tasks := h.repl.Store().List()
-	// Strip LastRuns from the list view for brevity; clients fetch history
-	// per-task via /api/v1/replication/tasks/{id}/history.
+	// The list carries only each task's latest run, which the Replication
+	// tab shows as "Last run" (#321); the full history is per task at
+	// /api/v1/replication/tasks/{id}/history. A fresh slice, so the caller
+	// never shares the store's backing array.
 	for i := range tasks {
-		tasks[i].LastRuns = nil
+		if runs := tasks[i].LastRuns; len(runs) > 0 {
+			tasks[i].LastRuns = []replication.RunRecord{runs[len(runs)-1]}
+		}
 	}
 	return tasks, nil
 }
