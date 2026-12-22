@@ -975,7 +975,10 @@
             "type": "string"
           },
           "passed": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "pending_sectors": {
             "type": "integer"

@@ -28,7 +28,7 @@ func (h *Handler) getDevices(context.Context, struct{}) ([]blockdev.Device, erro
 				}
 			}
 		}
-		blockdev.MarkInUse(devs, vdevByPool)
+		blockdev.MarkInUse(devs, vdevByPool, blockdev.Labels(runtime.GOOS))
 	}
 	return devs, nil
 }

@@ -41,7 +41,7 @@ var version = "dev"
 
 func main() {
 	var (
-		addr        = flag.String("addr", ":8080", "Listen address (used when --tls is not set)")
+		addr        = flag.String("addr", ":8080", "Listen address (used when --tls is not set; forced to 127.0.0.1:8080 until a password is set)")
 		baseDir     = flag.String("dir", "", "Base directory (contains playbooks/ and static/); defaults to executable location")
 		debug       = flag.Bool("debug", false, "Enable debug log level")
 		showVersion = flag.Bool("version", false, "Print version and exit")
@@ -170,7 +170,7 @@ func main() {
 	scrubRunner := scrub.NewRunner(scrubStore, sched)
 	scrubRunner.LoadAndRegisterAll()
 	// Only register tasks if the OS daemon isn't already managing snapshots.
-	// Takeover (POST /api/auto-snapshot/takeover) disables the daemon and
+	// Takeover (POST /api/v1/auto-snapshot/takeover) disables the daemon and
 	// calls Register at runtime; release reverses that.
 	if status := autosnap.DetectStatus(); !status.OSDaemonActive {
 		if err := autosnapRunner.Register(); err != nil {

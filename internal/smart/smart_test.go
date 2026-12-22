@@ -7,8 +7,9 @@ import (
 )
 
 // fakeSmartctl puts a smartctl stub on PATH. `--scan` prints scan; `-a DEV`
-// prints the fixture for DEV's base name (a missing fixture means no output
-// and exit 4, like a device smartctl can't open). The stub sees "-j" first.
+// prints the fixture for DEV's base name, or for "<base>_<type>" when called
+// with -d TYPE (a missing fixture means no output and exit 4, like a device
+// smartctl can't open). DEV is the last argument; the stub sees "-j" first.
 func fakeSmartctl(t *testing.T, scan string, drives map[string]string) {
 	t.Helper()
 	bin, fx := t.TempDir(), t.TempDir()
@@ -24,7 +25,10 @@ func fakeSmartctl(t *testing.T, scan string, drives map[string]string) {
 shift # -j
 case "$1" in
   --scan) cat "` + fx + `/scan" ;;
-  -a) f="` + fx + `/$(basename "$2")"; [ -f "$f" ] && cat "$f" && exit 0; exit 4 ;;
+  -a) for dev; do :; done
+      name=$(basename "$dev")
+      [ "$2" = "-d" ] && name="${name}_$(echo "$3" | tr ',' '_')"
+      f="` + fx + `/$name"; [ -f "$f" ] && cat "$f" && exit 0; exit 4 ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(bin, "smartctl"), []byte(script), 0o755); err != nil {
@@ -66,13 +70,17 @@ func TestCollectParsesAndSkipsBadDrives(t *testing.T) {
 	ata, nvme := res.Drives[0], res.Drives[1]
 	want := DriveInfo{
 		Device: "/dev/sda", Model: "WDC WD40", Serial: "WD-1", Protocol: "ATA",
-		CapacityBytes: 4000787030016, TempC: 34, PowerOnHours: 12345, Passed: true,
+		CapacityBytes: 4000787030016, TempC: 34, PowerOnHours: 12345,
 		ReallocatedSectors: 8, PendingSectors: 2, UncorrectableErrors: 1,
 	}
+	if ata.Passed == nil || !*ata.Passed {
+		t.Errorf("ATA passed = %v, want true", ata.Passed)
+	}
+	ata.Passed = nil
 	if ata != want {
 		t.Errorf("ATA drive = %+v\nwant %+v", ata, want)
 	}
-	if nvme.Device != "/dev/nvme0" || nvme.Protocol != "NVMe" || nvme.MediaErrors != 3 || nvme.Passed {
+	if nvme.Device != "/dev/nvme0" || nvme.Protocol != "NVMe" || nvme.MediaErrors != 3 || nvme.Passed == nil || *nvme.Passed {
 		t.Errorf("NVMe drive = %+v, want media_errors 3, not passed", nvme)
 	}
 }
@@ -101,5 +109,32 @@ func TestCollectWithoutSmartctl(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if res := Collect(); res.Available {
 		t.Fatalf("Collect() = %+v, want unavailable", res)
+	}
+}
+
+// TestCollectUnknownHealthAndDeviceType covers #236:
+//   - no smart_status (USB bridges, VMs) is "unknown" (null), not "failed";
+//   - disks behind a controller (one name, -d megaraid,N each) are queried
+//     with their type and come back as separate drives.
+func TestCollectUnknownHealthAndDeviceType(t *testing.T) {
+	fakeSmartctl(t,
+		`{"devices":[{"name":"/dev/sdz","type":"sat"},{"name":"/dev/bus/0","type":"megaraid,0"},{"name":"/dev/bus/0","type":"megaraid,1"}]}`,
+		map[string]string{
+			"sdz_sat":      `{"device":{"name":"/dev/sdz","protocol":"ATA"},"model_name":"USB bridge"}`,
+			"0_megaraid_0": `{"device":{"name":"/dev/bus/0","protocol":"SCSI"},"serial_number":"A","smart_status":{"passed":true}}`,
+			"0_megaraid_1": `{"device":{"name":"/dev/bus/0","protocol":"SCSI"},"serial_number":"B","smart_status":{"passed":false}}`,
+		})
+	res := Collect()
+	if len(res.Drives) != 3 {
+		t.Fatalf("drives = %+v, want the USB disk and both RAID members", res.Drives)
+	}
+	if res.Drives[0].Passed != nil {
+		t.Errorf("no smart_status: passed = %v, want null (unknown)", *res.Drives[0].Passed)
+	}
+	if d := res.Drives[1]; d.Device != "/dev/bus/0 [megaraid,0]" || d.Serial != "A" || d.Passed == nil || !*d.Passed {
+		t.Errorf("megaraid,0 = %+v", d)
+	}
+	if d := res.Drives[2]; d.Device != "/dev/bus/0 [megaraid,1]" || d.Serial != "B" || d.Passed == nil || *d.Passed {
+		t.Errorf("megaraid,1 = %+v", d)
 	}
 }

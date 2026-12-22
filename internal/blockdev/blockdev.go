@@ -69,6 +69,10 @@ func listLinux() ([]Device, error) {
 	return devs, nil
 }
 
+// reOptical matches FreeBSD optical drives (cd0, acd0), which geom disk
+// lists like any disk.
+var reOptical = regexp.MustCompile(`^a?cd[0-9]+$`)
+
 // parseGeomDiskList parses `geom disk list` output into devices.
 func parseGeomDiskList(out string) []Device {
 	devs := make([]Device, 0)
@@ -81,6 +85,10 @@ func parseGeomDiskList(out string) []Device {
 				devs = append(devs, *cur)
 			}
 			name := strings.TrimPrefix(trimmed, "Geom name: ")
+			if reOptical.MatchString(name) {
+				cur = nil // optical drives can't back a vdev (#236)
+				continue
+			}
 			cur = &Device{Name: name, Path: "/dev/" + name}
 		case cur == nil:
 			continue
@@ -108,9 +116,17 @@ func parseGeomDiskList(out string) []Device {
 // symlinks under /dev/disk/* (by-id, by-path, …) are resolved to their target
 // device, and partition suffixes are stripped (sdb2 → sdb, nvme0n1p1 → nvme0n1,
 // ada0p3 → ada0).
-func MarkInUse(devs []Device, vdevByPool map[string]string) {
+//
+// labels maps FreeBSD GEOM label names (gpt/data, diskid/DISK-…, as printed
+// by zpool) to their provider (ada0p3); see Labels. A label is a device node,
+// not a symlink, so without the map such vdevs never resolved (#236).
+func MarkInUse(devs []Device, vdevByPool map[string]string, labels map[string]string) {
 	resolved := make(map[string]string, len(vdevByPool))
 	for vdev, pool := range vdevByPool {
+		if provider, ok := labels[strings.TrimPrefix(vdev, "/dev/")]; ok {
+			resolved[provider] = pool
+			continue
+		}
 		resolved[resolveVdevName(vdev)] = pool
 	}
 	for i := range devs {
@@ -143,9 +159,16 @@ func resolveVdevName(name string) string {
 	return filepath.Base(name)
 }
 
-// rePartSuffix matches a trailing partition suffix: "2" after a letter (sdb2),
-// or "p2" after a digit (nvme0n1p2, ada0p3).
-var rePartSuffix = regexp.MustCompile(`^p?[0-9]+$`)
+// Partition suffixes. After a name ending in a letter (sdb) a partition is
+// plain digits (sdb2). After one ending in a digit (nvme0n1, ada0, mmcblk0)
+// it needs a separator: p<n> (nvme0n1p2, ada0p3) or a FreeBSD MBR slice
+// s<n>, optionally with a BSD partition letter (ada0s1, ada0s1a). Allowing
+// bare digits there made ada10 a "partition" of ada1, nvme0n10 one of
+// nvme0n1 (#236).
+var (
+	reLetterPartSuffix = regexp.MustCompile(`^[0-9]+$`)
+	reDigitPartSuffix  = regexp.MustCompile(`^(p[0-9]+|s[0-9]+[a-h]?)$`)
+)
 
 // vdevMatchesDevice reports whether a resolved vdev name refers to the whole
 // disk dev or one of its partitions.
@@ -153,10 +176,44 @@ func vdevMatchesDevice(vdev, dev string) bool {
 	if vdev == dev {
 		return true
 	}
-	if rest, ok := strings.CutPrefix(vdev, dev); ok {
-		return rePartSuffix.MatchString(rest)
+	rest, ok := strings.CutPrefix(vdev, dev)
+	if !ok || dev == "" {
+		return false
 	}
-	return false
+	if last := dev[len(dev)-1]; last >= '0' && last <= '9' {
+		return reDigitPartSuffix.MatchString(rest)
+	}
+	return reLetterPartSuffix.MatchString(rest)
+}
+
+// Labels returns FreeBSD's GEOM label → provider map from `glabel status`
+// (empty elsewhere, or if glabel fails: matching then falls back to names).
+func Labels(goos string) map[string]string {
+	if goos != "freebsd" {
+		return nil
+	}
+	out, err := run("glabel", "status")
+	if err != nil {
+		return nil
+	}
+	return parseGlabelStatus(out)
+}
+
+// parseGlabelStatus parses `glabel status`:
+//
+//	                Name  Status  Components
+//	        gpt/efiboot0     N/A  vtbd0p1
+//	diskid/DISK-S3Z8NB0K     N/A  ada1
+func parseGlabelStatus(out string) map[string]string {
+	m := map[string]string{}
+	for line := range strings.SplitSeq(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) != 3 || f[0] == "Name" {
+			continue
+		}
+		m[f[0]] = f[2]
+	}
+	return m
 }
 
 // run executes a command with a timeout and returns its stdout.
