@@ -30,15 +30,7 @@ type service struct {
 // of the suite.
 func TestServices(t *testing.T) {
 	skipUnlessVMTool(t, "smbd")
-	get := func(name string) service {
-		for _, s := range decode[[]service](t, apiOK(t, "GET", "/api/v1/services", nil)) {
-			if s.Name == name {
-				return s
-			}
-		}
-		t.Fatalf("%s not in /api/v1/services", name)
-		return service{}
-	}
+	get := func(name string) service { return getService(t, name) }
 	toggled := "samba"
 	if out, _ := vmExecErr("uname -s"); strings.TrimSpace(out) != "FreeBSD" {
 		toggled = "wsdd" // see #306
@@ -72,6 +64,31 @@ func TestServices(t *testing.T) {
 	apiStatus(t, http.StatusNotFound, "POST", "/api/v1/services/itest-nope/restart", nil)
 	apiStatus(t, http.StatusBadRequest, "POST", "/api/v1/services/samba/explode", nil)
 	apiStatus(t, http.StatusBadRequest, "POST", "/api/v1/services/Bad_Name/restart", nil)
+}
+
+// getService returns one entry of GET /api/v1/services.
+func getService(t *testing.T, name string) service {
+	t.Helper()
+	for _, s := range decode[[]service](t, apiOK(t, "GET", "/api/v1/services", nil)) {
+		if s.Name == name {
+			return s
+		}
+	}
+	t.Fatalf("%s not in /api/v1/services", name)
+	return service{}
+}
+
+// ensureServiceEnabled enables a service for the test and restores its
+// original enablement afterwards. Tests must not rely on an earlier test
+// having left a service enabled: a fresh FreeBSD VM has samba_server
+// disabled in rc.conf, and rc.d won't start a disabled service.
+func ensureServiceEnabled(t *testing.T, name string) {
+	t.Helper()
+	if getService(t, name).Enabled {
+		return
+	}
+	assertTasks(t, apiOK(t, "POST", v1("/services/%s/enable", name), nil))
+	t.Cleanup(func() { _, _ = api(t, "POST", v1("/services/%s/disable", name), nil) })
 }
 
 // TestServicesFreeBSDDisabled covers #229: rc.d refuses `start`/`stop` for

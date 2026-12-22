@@ -191,10 +191,13 @@ func hasTimeMachine(t *testing.T, name string) bool {
 // TestSMBWriteWhileStopped: a config write must succeed while Samba is
 // stopped and leave it running (#196). On FreeBSD `service samba_server
 // reload` fails when Samba isn't running, so the apply playbook starts
-// stopped services instead of reloading them.
+// stopped services instead of reloading them. It only starts enabled ones
+// (rc.d refuses the rest, #229), so Samba is enabled for the test rather
+// than relying on an earlier test having left it enabled.
 func TestSMBWriteWhileStopped(t *testing.T) {
 	skipUnlessVMTool(t, "smbd")
 	assertTasks(t, apiOK(t, "POST", "/api/v1/smb/init", nil))
+	ensureServiceEnabled(t, "samba")
 
 	stop := "systemctl stop smbd nmbd"
 	running := "systemctl is-active --quiet smbd"
