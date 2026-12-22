@@ -57,6 +57,7 @@ export function renderDatasetDrawer() {
     _propsDirty = false;
     _fetchedProps = null;
     loadProps(name);
+    if (isMounted(d)) loadOwner(name);
   }
 
   drawer.classList.add('open');
@@ -144,6 +145,17 @@ async function loadProps(name) {
   } catch (e) {
     const el = document.getElementById('drawer-props');
     if (el) el.innerHTML = `<p class="op-error">Failed to load properties: ${esc(e.message)}</p>`;
+  }
+}
+
+// loadOwner reads the mountpoint's owner for the Permissions section. The
+// row used to show the mountpoint under an "Owner" label (#285).
+async function loadOwner(name) {
+  try {
+    const info = await api('GET', v1`/datasets/${name}/owner`);
+    storeSet('datasetOwners', { ...state.datasetOwners, [name]: info });
+  } catch (e) {
+    console.warn('[owner]', name, e);
   }
 }
 
@@ -277,9 +289,15 @@ function renderPerms(d) {
     ${isMounted(d) ? `
     <div class="drawer-row">
       <span class="drawer-row-label">Owner</span>
-      <span class="muted drawer-row-value">${esc(d.mountpoint)}</span>
+      ${ownerValue(d.name)}
       <button class="btn-chown btn-small" data-action="chown">Change…</button>
     </div>` : ''}`;
+}
+
+function ownerValue(name) {
+  const o = state.datasetOwners[name];
+  if (!o) return '<span class="muted drawer-row-value">…</span>';
+  return `<code class="drawer-row-value">${esc(o.owner)}:${esc(o.group)}</code>`;
 }
 
 function renderSnaps(d) {

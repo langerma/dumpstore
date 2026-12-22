@@ -21,16 +21,13 @@ export const state = {
   smbHomes: { enabled: false, path: '', browseable: 'no', read_only: 'no', create_mask: '0644', directory_mask: '0755' },
   timeMachineShares: [],  // [{name, path, max_size, valid_users}]
   iscsiTargets: [],   // [{iqn, zvol_name, ...}] from GET /api/v1/iscsi/targets
-  activeTab: 'pools',
   collapsedDatasets: new Set(),
   selectedDataset: '',          // dataset shown in the detail drawer ('' = closed)
-  aclDataset: '',
-  aclData: null,
   aclStatus: {},
   hideSystemUsers: true,
   hideSystemGroups: true,
   scrubSchedules: {},      // pool name → ScrubSchedule
-  scrubScheduleMode: 'cron',    // "cron" | "periodic"
+  scrubScheduleMode: 'zfsutils', // "zfsutils" | "periodic" — the server's ScrubScheduleMode values
   scrubThresholdDays: 35,       // FreeBSD periodic threshold (global)
   autoSnapshot: {},             // dataset name → AutoSnapshotProps
   selectedSnaps: new Set(),     // full snapshot names checked for batch delete
@@ -40,6 +37,8 @@ export const state = {
   services: [],                 // GET /api/v1/services — [{name, display_name, unit_name, active, enabled, state}]
   replication: [],              // GET /api/v1/replication/tasks — [Task]
   autosnapStatus: null,         // GET /api/v1/auto-snapshot/status — { os_daemon, os_daemon_active, dumpstore_managed, cron_files, last_runs }
+  jobs: [],                     // GET /api/v1/jobs, merged with jobs.update SSE events — [Job]
+  datasetOwners: {},            // dataset name → {owner, group} of its mountpoint, loaded when the drawer opens
 };
 
 // ── Reactive store ──────────────────────────────────────────────────────────

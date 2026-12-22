@@ -45,10 +45,10 @@ export function renderReplications() {
       <td class="muted">${lastWhen}</td>
       <td>
         <div class="row-actions">
-          <button class="btn-rename btn-small btn-repl-run" data-action="run" data-id="${esc(t.id)}">Run now</button>
-          <button class="btn-rename btn-small btn-repl-history" data-action="history" data-id="${esc(t.id)}">History</button>
-          <button class="btn-rename btn-small btn-repl-edit" data-action="edit" data-id="${esc(t.id)}">Edit</button>
-          <button class="btn-del btn-repl-delete" data-action="del" data-id="${esc(t.id)}">Delete</button>
+          <button class="btn-rename btn-small" data-action="run" data-id="${esc(t.id)}">Run now</button>
+          <button class="btn-rename btn-small" data-action="history" data-id="${esc(t.id)}">History</button>
+          <button class="btn-rename btn-small" data-action="edit" data-id="${esc(t.id)}">Edit</button>
+          <button class="btn-del" data-action="del" data-id="${esc(t.id)}">Delete</button>
         </div>
       </td>
     </tr>`;

@@ -94,12 +94,10 @@ delegate(document.getElementById('groups-table-wrap'), {
 
 // ── System user/group toggles ─────────────────────────────────────────────────
 document.getElementById('toggleSystemUsersBtn').addEventListener('click', () => {
-  state.hideSystemUsers = !state.hideSystemUsers;
-  renderUsers();
+  storeSet('hideSystemUsers', !state.hideSystemUsers); // subscribers re-render (#285)
 });
 document.getElementById('toggleSystemGroupsBtn').addEventListener('click', () => {
-  state.hideSystemGroups = !state.hideSystemGroups;
-  renderGroups();
+  storeSet('hideSystemGroups', !state.hideSystemGroups);
 });
 
 // ── New User dialog ───────────────────────────────────────────────────────────
@@ -252,7 +250,7 @@ function renderEditUserSSHKeys() {
     const staged = !!fp && _editUserRemovedKeys.has(fp);
     const label = fp ? [k.type, fp, k.comment].filter(Boolean).join(' ') : k.key;
     const btn = fp
-      ? `<button type="button" class="btn-small btn-secondary sshkey-toggle-remove" data-action="toggle-remove" data-fp="${esc(fp)}">${staged ? 'Undo' : '×'}</button>`
+      ? `<button type="button" class="btn-small btn-secondary" data-action="toggle-remove" data-fp="${esc(fp)}">${staged ? 'Undo' : '×'}</button>`
       : '';
     return `<div class="sshkey-entry${staged ? ' staged-remove' : ''}">
       <span class="sshkey-text" title="${esc(k.key)}">${esc(label)}</span>
@@ -278,12 +276,16 @@ async function openEditUserDialog(username) {
   document.getElementById('editUserDisplayName').textContent = username;
 
   const shellSel = document.getElementById('edit-user-shell');
+  // Drop the previous user's temporary option, or every unusual shell ever
+  // opened stays in the list (#285).
+  shellSel.querySelectorAll('option[data-temp]').forEach(o => o.remove());
   shellSel.value = user.shell;
   // If shell isn't in the list, add it as a temporary option
   if (shellSel.value !== user.shell) {
     const opt = document.createElement('option');
     opt.value = user.shell;
     opt.textContent = user.shell;
+    opt.dataset.temp = '1';
     shellSel.appendChild(opt);
     shellSel.value = user.shell;
   }
@@ -422,7 +424,7 @@ export function renderSMBInitStatus() {
     ? new Date(state.smbConfMtime).toLocaleString()
     : '';
   el.innerHTML = `<span class="health-badge health-ONLINE">Initialised</span>`
-    + (mtime ? `<span class="muted" style="font-size:0.8rem">${esc(mtime)}</span>` : '');
+    + (mtime ? `<span class="muted entry-meta">${esc(mtime)}</span>` : '');
 }
 
 // ── Render: SMB Home Shares ───────────────────────────────────────────────────
@@ -572,7 +574,7 @@ export function renderTimeMachine() {
       <td class="mono">${esc(s.path)}</td>
       <td>${s.max_size ? esc(s.max_size) : '<span class="muted">no limit</span>'}</td>
       <td>${s.valid_users ? esc(s.valid_users) : '<span class="muted">all</span>'}</td>
-      <td><button class="btn-del btn-small tm-del-btn" data-action="del" data-name="${esc(s.name)}">Delete</button></td>
+      <td><button class="btn-del btn-small" data-action="del" data-name="${esc(s.name)}">Delete</button></td>
     </tr>`).join('');
   wrap.innerHTML = `
     <div class="table-wrap">
@@ -730,8 +732,8 @@ export function renderSambaUsers() {
       ? '<span class="smb-status smb-yes">● registered</span>'
       : '<span class="smb-status smb-no">○ not registered</span>';
     const actionBtn = registered
-      ? `<button class="btn-del smb-remove-btn" data-action="remove" data-user="${esc(u.username)}">Remove from SMB</button>`
-      : `<button class="btn-secondary smb-add-btn" data-action="add" data-user="${esc(u.username)}">Add to SMB</button>`;
+      ? `<button class="btn-del" data-action="remove" data-user="${esc(u.username)}">Remove from SMB</button>`
+      : `<button class="btn-secondary" data-action="add" data-user="${esc(u.username)}">Add to SMB</button>`;
     return `
       <tr>
         <td class="mono">${esc(u.username)}</td>

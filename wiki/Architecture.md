@@ -210,7 +210,7 @@ Prometheus stays the pull path (`GET /metrics`, always on). OpenTelemetry is the
 | `static/` | Frontend: `index.html`, `app.js`, per-tab modules in `static/js/`, `style.css` |
 | `contrib/` | systemd unit and rc.d script |
 | `tests/integration/` | End-to-end suite against a deployed VM |
-| `dev/` | CLI stubs for `make dev` (the `ansible-playbook` stub emits the playbook's real task names in the ndjson format the runner parses; `TestDevAnsibleStub` keeps it in sync) |
+| `dev/` | CLI stubs for `make dev` (the `ansible-playbook` stub emits the playbook's real task names in the ndjson format the runner parses; `TestDevAnsibleStub` and `TestDevZFSStub` keep the stubs in step with what the server runs) |
 
 ## Security
 
