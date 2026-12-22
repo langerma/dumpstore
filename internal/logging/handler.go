@@ -26,7 +26,7 @@ type journalHandler struct {
 	mu      sync.Mutex
 	out     io.Writer
 	opts    slog.HandlerOptions
-	journal bool // true when stdout is connected to the systemd journal
+	journal bool                              // true when stdout is connected to the systemd journal
 	pre     []func(slog.Handler) slog.Handler // WithAttrs/WithGroup calls to replay
 }
 

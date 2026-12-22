@@ -107,9 +107,9 @@ func logValueToSlog(v attribute.Value) slog.Value {
 	case attribute.MAP:
 		kvs := v.AsMap()
 		attrs := make([]slog.Attr, len(kvs))
-	for i, kv := range kvs {
-		attrs[i] = slog.Attr{Key: string(kv.Key), Value: logValueToSlog(kv.Value)}
-	}
+		for i, kv := range kvs {
+			attrs[i] = slog.Attr{Key: string(kv.Key), Value: logValueToSlog(kv.Value)}
+		}
 		return slog.GroupValue(attrs...)
 	default:
 		return slog.AnyValue(nil)

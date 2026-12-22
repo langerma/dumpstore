@@ -28,8 +28,8 @@ import (
 	otelx "dumpstore/internal/otel"
 	"dumpstore/internal/platform"
 	"dumpstore/internal/replication"
-	"dumpstore/internal/schema"
 	"dumpstore/internal/scheduler"
+	"dumpstore/internal/schema"
 )
 
 // version is overridden at build time via:
@@ -216,7 +216,7 @@ func main() {
 		go func() {
 			<-ctx.Done()
 			slog.Info("dumpstore shutting down")
-			srv.Shutdown(context.Background())        //nolint:errcheck
+			srv.Shutdown(context.Background())         //nolint:errcheck
 			redirectSrv.Shutdown(context.Background()) //nolint:errcheck
 		}()
 

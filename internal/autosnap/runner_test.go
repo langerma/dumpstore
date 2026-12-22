@@ -12,11 +12,11 @@ func TestEvalBucket(t *testing.T) {
 	prop := func(v string) zfs.DatasetProp { return zfs.DatasetProp{Value: v} }
 
 	cases := []struct {
-		name      string
-		props     zfs.AutoSnapshotProps
-		bucket    Bucket
-		wantOK    bool
-		wantKeep  int
+		name     string
+		props    zfs.AutoSnapshotProps
+		bucket   Bucket
+		wantOK   bool
+		wantKeep int
 	}{
 		{
 			name:   "master=true, hourly=24",

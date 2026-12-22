@@ -54,8 +54,16 @@ func clearDiskLabels(dev string) {
 // dedicated test disks: create (mirror), device offline/online, disk
 // replacement with resilver, spare add/remove, export, import, destroy.
 func TestPoolLifecycle(t *testing.T) {
+	// Under DUMPSTORE_REQUIRE_TOOLS=1 (CI) missing disks fail the run: a
+	// skip here used to leave CI green with the whole pool lifecycle
+	// unexercised when the scratch disks weren't provisioned (#283).
 	if len(testDisks) < 3 {
-		t.Skipf("need 3 test disks, have %v (set DUMPSTORE_TEST_DISKS)", testDisks)
+		skipMissingTool(t, "need 3 test disks, have %v (set DUMPSTORE_TEST_DISKS)", testDisks)
+	}
+	for _, d := range testDisks[:3] {
+		if _, err := vmExecErr("test -e " + d); err != nil {
+			skipMissingTool(t, "test disk %s not attached to VM %s — rebuild it: make vm-linux-destroy vm-linux-start", d, vmName)
+		}
 	}
 	d0, d1, d2 := testDisks[0], testDisks[1], testDisks[2]
 

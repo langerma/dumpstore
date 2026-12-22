@@ -11,9 +11,9 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"unicode"
 	"sync"
 	"time"
+	"unicode"
 
 	"dumpstore/internal/ansible"
 	"dumpstore/internal/auth"
@@ -221,10 +221,10 @@ type Handler struct {
 	jobs       *jobs.Manager
 	repl       *replication.Runner
 	autosnap   *autosnap.Runner
-	userMu     sync.Mutex   // serialises user/group write ops to avoid /etc/group lock contention
-	smbMu      sync.Mutex   // serialises smb.conf read-modify-write cycles
-	refMu      sync.Mutex   // serialises dataset destroy/rename/re-mount against adding references to datasets (#183); taken before smbMu and iscsiMu
-	iscsiMu    sync.Mutex   // serialises ctl.conf read-modify-write cycles (#186)
+	userMu     sync.Mutex // serialises user/group write ops to avoid /etc/group lock contention
+	smbMu      sync.Mutex // serialises smb.conf read-modify-write cycles
+	refMu      sync.Mutex // serialises dataset destroy/rename/re-mount against adding references to datasets (#183); taken before smbMu and iscsiMu
+	iscsiMu    sync.Mutex // serialises ctl.conf read-modify-write cycles (#186)
 	authCfg    *auth.Config
 	authStore  *auth.SessionStore
 	configPath string

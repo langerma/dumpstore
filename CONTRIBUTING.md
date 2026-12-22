@@ -14,6 +14,7 @@ Thanks for your interest in contributing. dumpstore is a focused project with a 
 git clone https://github.com/langerma/dumpstore
 cd dumpstore
 make ci          # every PR check from CI except the .deb install test, run locally — must pass before you push
+make fmt         # format Go code with the toolchain go.mod declares; ci-go fails on unformatted code
 ```
 
 `make ci` needs Go, Node (version in `.node-version`) and, for the Forge SDK check, Rust (`cargo`). `make ci-full` adds the Linux and FreeBSD VM integration suites (needs [Lima](https://github.com/lima-vm/lima)). CI runs both nightly and on every PR that touches backend code (Go code, playbooks, `go.mod`, the Makefile, `tests/integration/`, the VM templates); on any other PR, add the `run-integration` label and push a commit (adding the label alone starts nothing), or run the workflow manually.

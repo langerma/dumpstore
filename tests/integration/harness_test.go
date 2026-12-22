@@ -375,7 +375,8 @@ func assertTasks(t *testing.T, b []byte) {
 var requireTools = os.Getenv("DUMPSTORE_REQUIRE_TOOLS") == "1"
 
 // skipMissingTool skips (or, with requireTools, fails) a test whose host
-// tooling is absent.
+// tooling or provisioned state (a tool, the scratch disks, the initial
+// auto-snapshot owner) is absent.
 func skipMissingTool(t *testing.T, format string, args ...any) {
 	t.Helper()
 	if requireTools {
