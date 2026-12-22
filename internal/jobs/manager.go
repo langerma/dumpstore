@@ -555,16 +555,30 @@ func (m *Manager) finish(e *entry, runErr error) {
 	}()
 	e.mu.Lock()
 	e.job.FinishedAt = time.Now().UTC()
+	// The pipeline wrap (RunPipeline) prefixes the child error with the
+	// binary name, so a plain type assertion would never see *exec.ExitError
+	// there; errors.As unwraps it.
+	var exitErr *exec.ExitError
+	if runErr != nil {
+		errors.As(runErr, &exitErr)
+	}
 	switch {
+	case e.job.Status == StatusInterrupted && runErr == nil:
+		// Shutdown marked this job before signalling the children (#226),
+		// but the transfer completed successfully inside the grace window:
+		// the work is done, so it keeps the success outcome — callers
+		// (replication) act on the difference and would otherwise discard a
+		// fully sent snapshot as if the run had failed.
+		e.job.Status = StatusSuccess
+		e.job.ExitCode = 0
 	case e.job.Status == StatusInterrupted:
-		// Shutdown marked this job before signalling the children (#226):
-		// keep the status, record the exit code for the op log. Without
+		// Keep the status, record the exit code for the op log. Without
 		// this case the signal death would be reclassified as "failed".
-		if exitErr, ok := runErr.(*exec.ExitError); ok {
+		if exitErr != nil {
 			e.job.ExitCode = exitErr.ExitCode()
 		}
 	case e.job.Status == StatusCancelled:
-		if exitErr, ok := runErr.(*exec.ExitError); ok {
+		if exitErr != nil {
 			e.job.ExitCode = exitErr.ExitCode()
 		}
 	case runErr == nil:
@@ -572,7 +586,7 @@ func (m *Manager) finish(e *entry, runErr error) {
 		e.job.ExitCode = 0
 	default:
 		e.job.Status = StatusFailed
-		if exitErr, ok := runErr.(*exec.ExitError); ok {
+		if exitErr != nil {
 			e.job.ExitCode = exitErr.ExitCode()
 		} else {
 			e.job.ExitCode = -1

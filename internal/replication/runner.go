@@ -434,7 +434,13 @@ func (r *Runner) settleJob(ctx context.Context, t Task, srcSnap, jobID string, s
 	if j.Status == jobs.StatusSuccess {
 		// Recursive tasks destroy with -r, which also takes the child
 		// snapshots `zfs snapshot -r` created on the target (#222).
-		if destroyed, err := pruneTarget(t.Target, t.Remote, t.RetentionCount, t.Recursive); err != nil {
+		// Task-scoped (#221 applies on the target too): the snapshot just
+		// received keeps the same label on target and source.
+		var keep string
+		if i := strings.IndexByte(srcSnap, '@'); i >= 0 {
+			keep = t.Target + "@" + srcSnap[i+1:]
+		}
+		if destroyed, err := pruneTarget(t.Target, t.Remote, t.ID, keep, t.RetentionCount, t.Recursive); err != nil {
 			slog.WarnContext(ctx, "replication: prune failed", "task", t.ID, "err", err)
 		} else if len(destroyed) > 0 {
 			slog.InfoContext(ctx, "replication: pruned destination snapshots",

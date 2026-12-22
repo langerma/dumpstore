@@ -160,26 +160,42 @@ func findLastCommon(source, target, remote string) (string, error) {
 	return "", nil
 }
 
-// pruneTarget destroys the oldest dumpstore-repl-* snapshots on target so that
-// at most retain remain; retain is clamped to >= 1 so the snapshot just
-// received — the incremental base for the next run — always survives (#222).
-// Recursive tasks destroy with -r, which also takes the same-named child
-// snapshots that `zfs snapshot -r` created on the destination. Returns the
-// list of destroyed snapshot names (full `<target>@<label>`) and the first
-// error encountered.
-func pruneTarget(target, remote string, retain int, recursive bool) ([]string, error) {
+// pruneTarget destroys the oldest of task taskID's own snapshots on target
+// (labels starting with dumpstore-repl-<taskID>-, see snapName) so that at
+// most retain remain; retain is clamped to >= 1 and keep — the snapshot just
+// received, the incremental base for the next run — is never destroyed
+// (#222). Task-scoped like pruneSource (#221 applies on the target too):
+// several tasks may share one destination, and another task's newest
+// snapshot there is its incremental base — destroying it forces a full
+// `zfs recv -F` into the shared dataset, rolling it back. Old-format labels
+// without a task ID are left alone, like on the source. Recursive tasks
+// destroy with -r, which also takes the same-named child snapshots that
+// `zfs snapshot -r` created on the destination. Returns the list of
+// destroyed snapshot names (full `<target>@<label>`) and the first error
+// encountered.
+func pruneTarget(target, remote, taskID, keep string, retain int, recursive bool) ([]string, error) {
 	all, err := listTargetSnaps(target, remote)
 	if err != nil {
 		return nil, err
 	}
+	prefix := target + "@" + ownPrefix(taskID)
+	var own []string
+	for _, s := range all {
+		if strings.HasPrefix(s, prefix) {
+			own = append(own, s)
+		}
+	}
 	retain = max(retain, 1)
-	if len(all) <= retain {
+	if len(own) <= retain {
 		return nil, nil
 	}
-	excess := all[:len(all)-retain]
+	excess := own[:len(own)-retain]
 	sort.Strings(excess) // already sorted by creation, but be explicit
 	destroyed := make([]string, 0, len(excess))
 	for _, snap := range excess {
+		if snap == keep {
+			continue
+		}
 		if err := destroyRemoteOrLocal(snap, remote, recursive); err != nil {
 			return destroyed, fmt.Errorf("destroy %s: %w", snap, err)
 		}

@@ -4,7 +4,10 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed
+
+- Replication: destination pruning is task-scoped like the source (#221 applies on the target side too) — a task sharing its destination with another task can no longer destroy that task's newest snapshot (its incremental base), and the snapshot just received is never destroyed.
+- Jobs: pipeline failures record the real exit code instead of -1 (the pipeline wrapper hid `*exec.ExitError` from the type assertion), and a transfer that completed during the shutdown grace window keeps its success status instead of being recorded as `interrupted` — replication no longer discards a fully sent snapshot whose transfer succeeded.
 
 ## [v0.4.0] — 2026-12-22
 

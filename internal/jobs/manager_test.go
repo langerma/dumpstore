@@ -71,6 +71,45 @@ func TestRun_Failure(t *testing.T) {
 	}
 }
 
+func TestRunPipeline_FailureRecordsExitCode(t *testing.T) {
+	// finish() must unwrap the pipeline error (the left/right binary name is
+	// prefixed to it) before reading the exit code, or every pipeline job —
+	// replication transfers — records exit code -1.
+	m := newTestManager(t)
+	j, _ := m.RunPipeline(context.Background(), "test",
+		[]string{"sh", "-c", "exit 5"},
+		[]string{"cat"},
+	)
+	final := waitTerminal(t, m, j.ID)
+	if final.ExitCode != 5 {
+		t.Errorf("exit code = %d, want 5", final.ExitCode)
+	}
+}
+
+func TestFinish_ShutdownCompletedIsSuccess(t *testing.T) {
+	// Shutdown pre-marks running jobs interrupted before signalling (#226).
+	// A transfer that completed successfully inside the grace window keeps
+	// the success outcome: replication discards the run snapshot for any
+	// non-success status, so downgrading it would waste a fully sent
+	// incremental base.
+	m := newTestManager(t)
+	e := &entry{
+		job:    Job{ID: "j1", Type: "test", Status: StatusInterrupted, StartedAt: time.Now().UTC()},
+		exited: make(chan struct{}),
+	}
+	m.mu.Lock()
+	m.entries[e.job.ID] = e
+	m.mu.Unlock()
+	m.finish(e, nil)
+	got, ok := m.Get(e.job.ID)
+	if !ok {
+		t.Fatal("job vanished")
+	}
+	if got.Status != StatusSuccess || got.ExitCode != 0 {
+		t.Errorf("status = %s, exit code = %d; want success/0", got.Status, got.ExitCode)
+	}
+}
+
 func TestCancel(t *testing.T) {
 	m := newTestManager(t)
 	ready := filepath.Join(t.TempDir(), "ready")
