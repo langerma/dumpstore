@@ -48,4 +48,4 @@
           - --tls
           - run
       register: lego_result
-      changed_when: lego_result.rc == 0
+      changed_when: true

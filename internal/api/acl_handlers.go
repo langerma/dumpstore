@@ -133,8 +133,8 @@ func (h *Handler) setACLEntry(ctx context.Context, in struct {
 	if acl.ACLType == "off" {
 		return ACLEntryResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("acltype is off for dataset %s; enable it first", name))
 	}
-	if !zfs.HasMountpoint(acl.Mountpoint) {
-		return ACLEntryResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("dataset %s has no mountpoint", name))
+	if err := safeMountpoint(name, acl.Mountpoint); err != nil {
+		return ACLEntryResult{}, err
 	}
 
 	recursive := "false"
@@ -269,8 +269,8 @@ func (h *Handler) removeACLEntry(ctx context.Context, in removeACLParams) (ACLRe
 	if err != nil {
 		return ACLRemoveResult{}, err
 	}
-	if !zfs.HasMountpoint(acl.Mountpoint) {
-		return ACLRemoveResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("dataset %s has no mountpoint", name))
+	if err := safeMountpoint(name, acl.Mountpoint); err != nil {
+		return ACLRemoveResult{}, err
 	}
 	match, ok := findACLEntry(acl, entry)
 	if !ok {

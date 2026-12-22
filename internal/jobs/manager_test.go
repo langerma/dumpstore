@@ -514,3 +514,40 @@ func TestLoadFromDisk_DropsStaleTemps(t *testing.T) {
 		t.Fatalf("stale temp file still present: %v", err)
 	}
 }
+
+// TestPersistIfTrackedSkipsRemovedJob covers #281: finish must not write
+// the record of a job removed (DELETE /jobs/{id}) after it turned terminal,
+// or the deleted file comes back and the job reappears at the next start.
+func TestPersistIfTrackedSkipsRemovedJob(t *testing.T) {
+	m := newTestManager(t)
+	path := filepath.Join(m.stateDir, "gone.json")
+	e := &entry{job: Job{ID: "gone", Type: "test", Status: StatusSuccess}}
+
+	if err := m.persistIfTracked(e, e.job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("record written for a job no longer tracked: %v", err)
+	}
+
+	// A different entry under the same ID (not ours any more) is skipped too.
+	m.mu.Lock()
+	m.entries["gone"] = &entry{job: Job{ID: "gone"}}
+	m.mu.Unlock()
+	if err := m.persistIfTracked(e, e.job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("record written for a replaced entry: %v", err)
+	}
+
+	m.mu.Lock()
+	m.entries["gone"] = e
+	m.mu.Unlock()
+	if err := m.persistIfTracked(e, e.job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("tracked job not persisted: %v", err)
+	}
+}

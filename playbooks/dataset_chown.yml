@@ -30,11 +30,11 @@
         argv: ["chown", "{{ owner }}:{{ group }}", "{{ mountpoint }}"]
       when: recursive != "true"
       register: chown_result
-      changed_when: chown_result.rc == 0
+      changed_when: true
 
     - name: Set ownership (recursive)
       ansible.builtin.command:
         argv: ["chown", "-R", "{{ owner }}:{{ group }}", "{{ mountpoint }}"]
       when: recursive == "true"
       register: chown_result_r
-      changed_when: chown_result_r.rc == 0
+      changed_when: true

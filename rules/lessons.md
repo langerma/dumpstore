@@ -111,3 +111,13 @@ A quick `grep -n '<id>' static/index.html` and `grep -n 'function <cb>' static/a
 1. Read that tag's `go.mod` (`go mod download -json <module>@<tag>`, or fetch the raw file from the tag) and check its `go` directive is **≤ the repo's** `go.mod` version — the dev machine's toolchain proves nothing.
 2. If the newest release is ahead of our toolchain, pin the newest one that still fits (v2.46.0 in that case) and leave a comment naming the constraint, like `NFPM_VERSION` in the Makefile.
 3. Remember the direction is asymmetric: an *older* pin keeps working after we bump Go, so err old — nothing needs revisiting until we want a newer feature.
+
+## 11. New work after a context is cancelled needs an owner that waits for it
+
+**Mistake:** #281 made replication's `afterJob` write an "interrupted" run record once its context was cancelled. Every test passed locally with `-count=1`, then CI's `build-and-test` failed: the tests' deferred `cancel()` now triggered a store write that raced with `t.TempDir()` cleanup ("directory not empty"). The same race existed in production: nothing waited for that goroutine, so dumpstore could exit before the record reached disk, and the feature worked only by luck. `-race -count=40` reproduced it locally 50 times.
+
+**Rule:** When a change makes a goroutine *do something* on `ctx.Done()` (write a file, send a request) where it used to just return:
+
+1. Something must wait for it: a `sync.WaitGroup` plus a bounded `Wait(d)` that shutdown calls (`replication.Runner.Wait`, called in `main` after `jobMgr.Shutdown`). Otherwise process exit races the work.
+2. Tests that cancel the context must wait too, before their temp dirs and fakes are torn down. Register the wait with `t.Cleanup` *after* the fakes it depends on, so it runs first (`runCtx` in `internal/replication/runner_test.go`).
+3. Stress the package before pushing: `go test -race -count=40 ./internal/<pkg>/`. A single local pass says nothing about a timing-dependent cleanup race.

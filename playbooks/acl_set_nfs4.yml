@@ -33,7 +33,7 @@
       ansible.builtin.command:
         argv: ["zfs", "set", "acltype=nfsv4", "{{ dataset }}"]
       register: acltype_result
-      changed_when: acltype_result.rc == 0
+      changed_when: true
 
     # nfs4-acl-tools on Linux; FreeBSD's base setfacl speaks NFSv4 natively
     # (the handler has already translated the ACE to FreeBSD syntax).
@@ -41,4 +41,4 @@
       ansible.builtin.command:
         argv: "{{ ['nfs4_setfacl', '-a', ace, mountpoint] if os_name.stdout == 'Linux' else ['setfacl', '-m', ace, mountpoint] }}"
       register: acl_result
-      changed_when: acl_result.rc == 0
+      changed_when: true

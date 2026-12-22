@@ -36,7 +36,7 @@ dumpstore **manages** ZFS and sharing (SMB, NFS, iSCSI, wsdd, and the local user
 - Datasets still referenced by a share, iSCSI target, or replication task can't be destroyed, renamed, or re-mounted — the UI lists what blocks it
 
 **Users & permissions**
-- Local users (including SSH keys and Samba password sync) and groups; key files in users' homes are edited safely as root (symlinked or hard-linked files are refused), and an edit that doesn't touch supplementary groups leaves them unchanged
+- Local users (including SSH keys and Samba password sync) and groups; key files in users' homes are edited safely as root (symlinked or hard-linked files are refused), chown/ACL changes refuse unmounted datasets and symlinked mountpoints, and an edit that doesn't touch supplementary groups leaves them unchanged
 - POSIX and NFSv4 ACLs (NFSv4 on FreeBSD), dataset owner/group
 
 **Operations**

@@ -63,7 +63,7 @@
         argv: "{{ ['zfs', 'set'] + set_opts + [name] }}"
       when: set_opts | length > 0
       register: set_result
-      changed_when: set_result.rc == 0
+      changed_when: true
 
     - name: Inherit properties
       ansible.builtin.command:

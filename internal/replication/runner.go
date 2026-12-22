@@ -61,6 +61,11 @@ type Runner struct {
 	// (#222).
 	mu       sync.Mutex
 	inFlight map[string]bool
+
+	// settling counts afterJob goroutines, so shutdown (and tests) can wait
+	// for their run records — the interrupted record (#281) is written
+	// after the scheduler context is cancelled.
+	settling sync.WaitGroup
 }
 
 // Scheduler is the cron-firing engine. Defined as an interface here so a test
@@ -324,6 +329,7 @@ func (r *Runner) execute(ctx context.Context, t Task) (_ string, _ string, err e
 	// the manual-run handler) returns immediately. The wait is bounded only
 	// by the job itself; cancel propagates via the jobs manager.
 	dispatched = true
+	r.settling.Add(1)
 	go r.afterJob(ctx, t.ID, srcSnap, t, job.ID, now)
 
 	return srcSnap, job.ID, nil
@@ -341,7 +347,26 @@ func discardRunSnapshot(srcSnap string, recursive bool) {
 	_ = destroyRemoteOrLocal(srcSnap, "", recursive)
 }
 
+// Wait blocks until every dispatched run has recorded its outcome, at most
+// d, and reports whether they all did. main calls it at shutdown, after the
+// scheduler context is cancelled and the jobs manager has stopped the
+// transfers, so "interrupted" records (#281) reach disk before the process
+// exits.
+func (r *Runner) Wait(d time.Duration) bool {
+	done := make(chan struct{})
+	go func() { r.settling.Wait(); close(done) }()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-done:
+		return true
+	case <-t.C:
+		return false
+	}
+}
+
 func (r *Runner) afterJob(ctx context.Context, taskID, srcSnap string, t Task, jobID string, startedAt time.Time) {
+	defer r.settling.Done()
 	// The in-flight claim is held from execute until here; release it on
 	// every exit path, including the ones below that return early (#222).
 	defer r.endRun(taskID)
@@ -357,7 +382,13 @@ func (r *Runner) afterJob(ctx context.Context, taskID, srcSnap string, t Task, j
 			// releaseOrphanedHolds clears it at the next startup.
 			if j, ok := r.jobs.Get(jobID); ok && isTerminal(j.Status) {
 				r.settleJob(ctx, t, srcSnap, jobID, startedAt, j)
+				return
 			}
+			// Still transferring as dumpstore stops: the jobs manager marks
+			// the job interrupted, and the run history must say so too —
+			// it used to get no entry at all (#281). Nothing is pruned.
+			r.finishRun(context.WithoutCancel(ctx), t, srcSnap, jobID, startedAt, string(jobs.StatusInterrupted),
+				errors.New("dumpstore shut down during the transfer"))
 			return
 		case <-ticker.C:
 		}

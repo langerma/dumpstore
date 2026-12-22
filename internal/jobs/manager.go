@@ -582,7 +582,7 @@ func (m *Manager) finish(e *entry, runErr error) {
 	e.mu.Unlock()
 
 	snap := e.snapshot()
-	if err := m.writeRecord(snap); err != nil {
+	if err := m.persistIfTracked(e, snap); err != nil {
 		slog.Warn("jobs: persist on finish failed", "id", snap.ID, "err", err)
 	}
 	m.fire(snap)
@@ -590,6 +590,21 @@ func (m *Manager) finish(e *entry, runErr error) {
 	m.mu.Lock()
 	m.pruneLocked()
 	m.mu.Unlock()
+}
+
+// persistIfTracked writes snap unless the job was removed meanwhile. The
+// job turns terminal inside finish before its record is written, so a
+// DELETE /jobs/{id} can land in between; writing afterwards recreated the
+// file Remove had just deleted, and the job came back at the next start
+// (#281). The map lock is held across check and write: Remove deletes the
+// entry under that lock, before it deletes the file.
+func (m *Manager) persistIfTracked(e *entry, snap Job) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.entries[snap.ID] != e {
+		return nil
+	}
+	return m.writeRecord(snap)
 }
 
 // Cancel signals a running job. Returns an error if the id is unknown or the

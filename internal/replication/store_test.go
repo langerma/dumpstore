@@ -1,6 +1,7 @@
 package replication
 
 import (
+	"os"
 	"testing"
 )
 
@@ -78,5 +79,32 @@ func TestAppendRunCap(t *testing.T) {
 	got, _ := s.Get(tk.ID)
 	if len(got.LastRuns) != MaxRunHistory {
 		t.Fatalf("LastRuns not capped: got %d, want %d", len(got.LastRuns), MaxRunHistory)
+	}
+}
+
+// TestAppendRunRollsBackOnSaveFailure covers #281: like the other
+// mutators, AppendRun must not leave a run in memory that isn't on disk.
+// A directory where the temp file goes makes the save fail even as root.
+func TestAppendRunRollsBackOnSaveFailure(t *testing.T) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, err := s.Create(Task{Name: "n", Source: "a", Target: "b", Schedule: "* * * * *"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendRun(tk.ID, RunRecord{JobID: "j1", Status: "success"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(s.path+".tmp", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendRun(tk.ID, RunRecord{JobID: "j2", Status: "failed"}); err == nil {
+		t.Fatal("AppendRun succeeded although the save cannot")
+	}
+	got, _ := s.Get(tk.ID)
+	if len(got.LastRuns) != 1 || got.LastRuns[0].JobID != "j1" {
+		t.Fatalf("LastRuns after failed save = %+v, want only j1", got.LastRuns)
 	}
 }

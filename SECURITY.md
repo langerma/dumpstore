@@ -64,6 +64,10 @@ Every playbook task that handles a secret runs with `no_log: true`. Otherwise An
 
 dumpstore runs as root but edits each user's `~/.ssh/authorized_keys`, which lives in a directory the user controls. These writes are done in Go, confined to the home directory, and the file is replaced atomically (temp file + rename), never written through an existing name. A `~/.ssh` or `authorized_keys` that is a symlink, a hard link, not a regular file or directory, or not owned by the user is refused (`409`), so a local user can't redirect a root write or read to another file (#215, #216).
 
+## chown and ACL changes
+
+`PUT /api/v1/datasets/{name}/owner` and the ACL entry routes run `chown`/`setfacl` as root on a dataset's mountpoint. They refuse (`409`) when the dataset isn't mounted, or when the mountpoint path is a symlink or not a directory: an unmounted dataset's mountpoint is a path in the parent dataset, and a local user who owns that parent could replace it with a symlink to any file (#220).
+
 ## Rendered config values
 
 Every value written into the dumpstore-owned `smb.conf` is validated twice: per field in the API handler (`400`), and again for control characters and backslashes before the file is rendered, so a newline can't add parameters or sections such as `root preexec` (#217).

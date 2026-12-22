@@ -96,10 +96,7 @@
 | Linux iSCSI: no rollback, CHAP likely broken, backstore name collisions | Medium | [#230](https://github.com/langerma/dumpstore/issues/230) | Fedora saveconfig path |
 | Let's Encrypt certificates cannot be renewed from dumpstore | Medium | [#190](https://github.com/langerma/dumpstore/issues/190) | ACME settings not persisted; TLS-ALPN-01 needs port 443; no timer; cert loaded once |
 | Same-host proxy: `trusted_proxies: ["127.0.0.1/32"]` trusts every local user's `X-Remote-User` | Medium | [#212](https://github.com/langerma/dumpstore/issues/212) | Any local process can impersonate the admin; fixed by socket-scoped trust in #212. Until then: proxy on another host, or no shared shell access |
-| Jobs/replication robustness batch (Dec 2026 review) | Low | [#281](https://github.com/langerma/dumpstore/issues/281) | Deleted-job resurrection, operations retention off-by-one, interrupted run record, `AppendRun` rollback |
-| Playbook & runner polish batch (Dec 2026 review) | Low | [#282](https://github.com/langerma/dumpstore/issues/282) | Tautological `changed_when`, `gather_facts: true`, `smb_init.yml` assert, dead `RunAndGetStdout` |
 | Frontend polish batch (Dec 2026 review) | Low | [#285](https://github.com/langerma/dumpstore/issues/285) | Undeclared `jobs` state key, scrub-mode vocabulary, classes without CSS, logout error handling, drawer "Owner" row, stale shell option |
-| Session and login hardening | Low | [#220](https://github.com/langerma/dumpstore/issues/220) | chown/setfacl follow a symlink at an unmounted mountpoint (items 1, 3, 4 moved to #271/#280; item 2, the pre-filled login username, is fixed) |
 | Smaller backend defects (Nov 2026 audit) | Low | [#236](https://github.com/langerma/dumpstore/issues/236) | Blockdev in-use matching, SMART defaults and `-d` type, stale comments (scanner item overlaps #277) |
 
 ---

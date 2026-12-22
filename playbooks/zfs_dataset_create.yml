@@ -98,11 +98,11 @@
         argv: "{{ ['zfs', 'create'] + fs_opts + [name] }}"
       when: type == "filesystem"
       register: create_fs
-      changed_when: create_fs.rc == 0
+      changed_when: true
 
     - name: Create volume
       ansible.builtin.command:
         argv: "{{ ['zfs', 'create', '-V', volsize] + vol_opts + [name] }}"
       when: type == "volume"
       register: create_vol
-      changed_when: create_vol.rc == 0
+      changed_when: true

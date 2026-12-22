@@ -153,6 +153,18 @@ func TestChown(t *testing.T) {
 	apiStatus(t, http.StatusBadRequest, "PUT", v1("/datasets/%s/owner", ds), map[string]any{"owner": "bad name", "group": user})
 	apiStatus(t, http.StatusNotFound, "PUT", v1("/datasets/%s/owner", testPool+"/itest-nonexistent"), map[string]any{"owner": user, "group": user})
 
+	// Unmounted, the mountpoint is a plain path in the parent's filesystem
+	// that its owner could swap for a symlink: chown as root is refused
+	// (#220). A symlink placed there is left alone.
+	const sentinel = "/tmp/itest-chown-sentinel" // root-owned stand-in for a system file
+	vmExec(t, "rm -f "+sentinel+" && touch "+sentinel+" && zfs unmount "+ds+" && { rmdir "+mp+" 2>/dev/null; true; } && ln -s "+sentinel+" "+mp)
+	t.Cleanup(func() { vmExec(t, "rm -f "+mp+" "+sentinel+"; zfs mount "+ds+" 2>/dev/null; true") })
+	apiStatus(t, http.StatusConflict, "PUT", v1("/datasets/%s/owner", ds), map[string]any{"owner": user, "group": user})
+	if out := vmExec(t, "stat -c '%U' "+sentinel+" 2>/dev/null || stat -f '%Su' "+sentinel); strings.TrimSpace(out) != "root" {
+		t.Fatalf("symlink target re-owned to %q", out)
+	}
+	vmExec(t, "rm -f "+mp+" && zfs mount "+ds)
+
 	// mountpoint=legacy is not a path (#197): no stat, no chown of ./legacy.
 	vmExec(t, "zfs set mountpoint=legacy "+ds)
 	apiStatus(t, http.StatusBadRequest, "GET", v1("/datasets/%s/owner", ds), nil)

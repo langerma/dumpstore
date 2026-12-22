@@ -18,7 +18,7 @@
 #   periodic_state_file - periodic.conf record written by auto_snapshot_takeover.yml
 - name: Release auto-snapshot execution back to the OS daemon
   hosts: localhost
-  gather_facts: true
+  gather_facts: false
   vars:
     autosnap_cron_files:
       - /etc/cron.d/zfs-auto-snapshot
@@ -52,6 +52,11 @@
       - monthly_zfs_snapshot_enable
     autosnap_periodic_have_record: "{{ (autosnap_periodic_record.rc | default(1)) == 0 }}"
   tasks:
+    - name: Detect OS
+      ansible.builtin.command: uname -s
+      register: os_name
+      changed_when: false
+
     - name: Assert required vars are defined
       ansible.builtin.assert:
         that:
@@ -65,7 +70,7 @@
         removes: "{{ item }}.dumpstore-disabled"
         creates: "{{ item }}"
       loop: "{{ autosnap_cron_files }}"
-      when: ansible_system == "Linux"
+      when: os_name.stdout == "Linux"
 
     - name: Linux — read the timers takeover disabled
       ansible.builtin.command:
@@ -73,7 +78,7 @@
       register: autosnap_timer_record
       changed_when: false
       failed_when: false
-      when: ansible_system == "Linux"
+      when: os_name.stdout == "Linux"
 
     - name: Linux — detect installed zfs-auto-snapshot systemd timers
       ansible.builtin.command:
@@ -85,7 +90,7 @@
       register: autosnap_timer_scan
       changed_when: false
       failed_when: false
-      when: ansible_system == "Linux"
+      when: os_name.stdout == "Linux"
 
     - name: Linux — enable and start zfs-auto-snapshot systemd timers
       ansible.builtin.systemd:
@@ -93,13 +98,13 @@
         enabled: true
         state: started
       loop: "{{ autosnap_release_timers }}"
-      when: ansible_system == "Linux"
+      when: os_name.stdout == "Linux"
 
     - name: Linux — remove the takeover record
       ansible.builtin.file:
         path: "{{ timer_state_file }}"
         state: absent
-      when: ansible_system == "Linux"
+      when: os_name.stdout == "Linux"
 
     - name: FreeBSD — read the settings takeover disabled
       ansible.builtin.command:
@@ -107,7 +112,7 @@
       register: autosnap_periodic_record
       changed_when: false
       failed_when: false
-      when: ansible_system == "FreeBSD"
+      when: os_name.stdout == "FreeBSD"
 
     # Only files and variables takeover itself can record are restored.
     - name: FreeBSD — restore the recorded zfs-periodic settings
@@ -117,16 +122,16 @@
       loop_control:
         label: "{{ item.file }} {{ item.var }}"
       when: >-
-        ansible_system == "FreeBSD"
+        os_name.stdout == "FreeBSD"
         and item.file in autosnap_periodic_files and item.var in autosnap_periodic_vars
 
     - name: FreeBSD — no record, re-enable daily_zfs_snapshot_enable in periodic.conf
       ansible.builtin.command:
         argv: [sysrc, -f, /etc/periodic.conf, daily_zfs_snapshot_enable=YES]
-      when: ansible_system == "FreeBSD" and not autosnap_periodic_have_record
+      when: os_name.stdout == "FreeBSD" and not autosnap_periodic_have_record
 
     - name: FreeBSD — remove the takeover record
       ansible.builtin.file:
         path: "{{ periodic_state_file }}"
         state: absent
-      when: ansible_system == "FreeBSD"
+      when: os_name.stdout == "FreeBSD"

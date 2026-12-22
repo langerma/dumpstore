@@ -715,7 +715,7 @@
           <span class="pool-name">mountpoint ownership</span>
           <span class="health-badge badge-blue">chown</span>
         </div>
-        <p>View and set the owner and group of a dataset's mountpoint directly from the dataset browser. Backed by an Ansible playbook with full op-log feedback.</p>
+        <p>View and set the owner and group of a dataset's mountpoint directly from the dataset browser — refused for an unmounted dataset or a symlinked mountpoint, so root never follows a planted link. Backed by an Ansible playbook with full op-log feedback.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
