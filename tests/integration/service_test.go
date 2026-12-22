@@ -21,18 +21,21 @@ type service struct {
 // enables smbd, so an enable-only test passed without doing anything
 // (#235). Disable doesn't stop the daemon on either OS.
 //
-// After the enable, systemd must still track the running smbd and a
-// restart must work. #306 saw both fail, but only on a long-running dev VM
-// whose systemd later aborted on an internal assertion; on freshly booted
-// VMs (and in CI) it doesn't reproduce. stop is not exercised: it would
-// leave the shared VM without a daemon for the rest of the suite.
+// After the enable, the service manager must still track the running
+// smbd and a restart must work. On Ubuntu a plain enable broke both when
+// systemd had run since samba was installed — every fresh CI VM (#306) —
+// so the playbook stops smbd for the enable. stop is not exercised: it
+// would leave the shared VM without a daemon for the rest of the suite.
 func TestServices(t *testing.T) {
 	skipUnlessVMTool(t, "smbd")
 	get := func(name string) service { return getService(t, name) }
 	const toggled = "samba"
 
-	if !get(toggled).Enabled {
-		t.Cleanup(func() { _, _ = api(t, "POST", v1("/services/%s/disable", toggled), nil) })
+	// Start from a running Samba. A fresh FreeBSD VM has it installed but
+	// neither enabled nor running, and rc.d only starts enabled services.
+	ensureServiceEnabled(t, toggled)
+	if !get(toggled).Active {
+		assertTasks(t, apiOK(t, "POST", v1("/services/%s/start", toggled), nil))
 	}
 	assertTasks(t, apiOK(t, "POST", v1("/services/%s/disable", toggled), nil))
 	if s := get(toggled); s.Enabled || !s.Active {

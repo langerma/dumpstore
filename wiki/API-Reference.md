@@ -1268,6 +1268,8 @@ Returns Ansible task steps. `409` if the service is not installed on this host.
 
 On FreeBSD, rc.d only starts and stops services enabled in `rc.conf` (#229). `stop` uses `onestop`, so it works for a disabled service and succeeds for one that isn't running, like `systemctl stop`. `start`/`restart` of a disabled service fail with rc.d's own "Cannot 'start' X. Set X_enable to YES…" — rc.d exits 0 there, so this used to be reported as a success while nothing started. Enable the service first; `onestart` is deliberately not used, since for `samba_server` it would also start winbindd.
 
+On Linux, `enable` of a running unit that isn't enabled yet and has an `Alias=` (smbd: `smb.service`) stops it, enables it and starts it again — a short restart. Enabling it in place recreates the alias symlink, and on Ubuntu 24.04 (systemd 255) a systemd that has run since the package was installed then loses track of the running daemon: it shows as stopped and every later restart times out (#306).
+
 ---
 
 ## Users & Groups
