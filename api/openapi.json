@@ -1458,6 +1458,35 @@
         ],
         "type": "object"
       },
+      "OSJob": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "mechanism": {
+            "type": "string"
+          },
+          "pools": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "mechanism",
+          "active",
+          "description",
+          "pools"
+        ],
+        "type": "object"
+      },
       "Operation": {
         "properties": {
           "finished": {
@@ -2177,6 +2206,34 @@
         ],
         "type": "object"
       },
+      "Schedule": {
+        "properties": {
+          "debian_periodic_scrub_before": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "last_run": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_status": {
+            "type": "string"
+          },
+          "pool": {
+            "type": "string"
+          },
+          "schedule": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pool",
+          "schedule"
+        ],
+        "type": "object"
+      },
       "SchemaInfo": {
         "properties": {
           "capabilities": {
@@ -2212,48 +2269,37 @@
         ],
         "type": "object"
       },
-      "ScrubSchedule": {
-        "properties": {
-          "pool": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "pool"
-        ],
-        "type": "object"
-      },
       "ScrubScheduleList": {
         "properties": {
-          "mode": {
-            "type": "string"
+          "os": {
+            "$ref": "#/components/schemas/OSJob"
           },
           "schedules": {
             "items": {
-              "$ref": "#/components/schemas/ScrubSchedule"
+              "$ref": "#/components/schemas/Schedule"
             },
             "type": [
               "array",
               "null"
             ]
-          },
-          "threshold_days": {
-            "type": "integer"
           }
         },
         "required": [
-          "mode",
-          "schedules"
+          "schedules",
+          "os"
         ],
         "type": "object"
       },
       "ScrubScheduleRequest": {
         "properties": {
-          "threshold_days": {
-            "description": "FreeBSD periodic(8): scrub when the last scrub is older than this many days (default 35). Ignored on Linux.",
-            "type": "integer"
+          "schedule": {
+            "description": "5-field cron expression in the server's local time, e.g. \"0 3 * * 0\" (Sundays 03:00)",
+            "type": "string"
           }
         },
+        "required": [
+          "schedule"
+        ],
         "type": "object"
       },
       "SendSnapshotRequest": {
@@ -5768,6 +5814,7 @@
     },
     "/api/v1/pools/scrub-schedules": {
       "get": {
+        "description": "dumpstore's per-pool schedules (run by its own scheduler) and, read-only, which pools the OS job (zfsutils-linux or periodic(8)) scrubs.",
         "operationId": "poolsScrubListSchedules",
         "responses": {
           "200": {
@@ -5787,7 +5834,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Periodic scrub schedules",
+        "summary": "Scrub schedules and the OS's own scrub job",
         "tags": [
           "pools"
         ],
@@ -6489,6 +6536,7 @@
     },
     "/api/v1/pools/{pool}/scrub-schedule": {
       "delete": {
+        "description": "Restores org.debian:periodic-scrub to its value before the schedule was set.",
         "operationId": "poolsScrubRemoveSchedule",
         "parameters": [
           {
@@ -6533,6 +6581,9 @@
           "403": {
             "$ref": "#/components/responses/Error"
           },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
@@ -6550,6 +6601,7 @@
         "x-forge-method-name": "removeSchedule"
       },
       "put": {
+        "description": "Cron schedule in the server's local time. On Debian/Ubuntu the pool is excluded from the zfsutils monthly scrub (org.debian:periodic-scrub=disable) so it isn't scrubbed twice.",
         "operationId": "poolsScrubSetSchedule",
         "parameters": [
           {
@@ -6574,7 +6626,7 @@
               }
             }
           },
-          "required": false
+          "required": true
         },
         "responses": {
           "200": {
@@ -6602,6 +6654,9 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "409": {

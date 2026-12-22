@@ -2,17 +2,19 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"dumpstore/internal/ansible"
 	"dumpstore/internal/ops"
 	"dumpstore/internal/replication"
+	"dumpstore/internal/scheduler"
 	"dumpstore/internal/schema"
+	"dumpstore/internal/scrub"
 	"dumpstore/internal/smart"
 	"dumpstore/internal/zfs"
 )
@@ -1012,81 +1014,122 @@ func (h *Handler) cancelScrub(ctx context.Context, in poolParam) (PoolResult, er
 	return PoolResult{Pool: in.Pool, Tasks: out.Steps()}, nil
 }
 
+// ScrubScheduleList is the GET /api/v1/pools/scrub-schedules response.
+type ScrubScheduleList struct {
+	// Schedules are dumpstore's own per-pool schedules (#223).
+	Schedules []scrub.Schedule `json:"schedules"`
+	// OS is the operating system's scrub job, read-only: which pools it
+	// scrubs and how to turn it off.
+	OS scrub.OSJob `json:"os"`
+}
+
 // listScrubSchedules handles GET /api/v1/pools/scrub-schedules
-// Returns mode + schedules from the platform cron source (Linux) or
-// /etc/periodic.conf (FreeBSD).
-func (h *Handler) listScrubSchedules(context.Context, struct{}) (zfs.ScrubScheduleList, error) {
-	list, err := zfs.ScrubSchedules()
-	if err != nil {
-		return list, fmt.Errorf("reading scrub schedules: %w", err)
+func (h *Handler) listScrubSchedules(context.Context, struct{}) (ScrubScheduleList, error) {
+	var names []string
+	if pools, err := zfs.ListPools(); err == nil {
+		for _, p := range pools {
+			names = append(names, p.Name)
+		}
+	}
+	list := ScrubScheduleList{Schedules: []scrub.Schedule{}, OS: scrub.DetectOSJob(names)}
+	if h.scrub != nil {
+		list.Schedules = h.scrub.List()
 	}
 	return list, nil
 }
 
-// setScrubSchedule handles PUT /api/v1/pools/{pool}/scrub-schedule
-// Linux:   adds pool to ZFS_SCRUB_POOLS in /etc/default/zfs.
-// FreeBSD: adds pool to daily_scrub_zfs_pools in /etc/periodic.conf and sets
-//
-//	the scrub threshold (threshold_days, default 35).
+// ScrubScheduleRequest is the PUT /api/v1/pools/{pool}/scrub-schedule body.
+type ScrubScheduleRequest struct {
+	Schedule string `json:"schedule" doc:"5-field cron expression in the server's local time, e.g. \"0 3 * * 0\" (Sundays 03:00)"`
+}
+
+// setScrubSchedule handles PUT /api/v1/pools/{pool}/scrub-schedule: the pool
+// is scrubbed by dumpstore's scheduler (#223). On Debian/Ubuntu, where
+// zfsutils-linux also scrubs every pool monthly, the pool is excluded from
+// that job via org.debian:periodic-scrub=disable (a ZFS property) so it
+// isn't scrubbed twice; the previous value is kept and restored on removal.
 func (h *Handler) setScrubSchedule(ctx context.Context, in struct {
 	poolParam
-	Body ScrubScheduleRequest `body:"optional"`
+	Body ScrubScheduleRequest `body:""`
 }) (PoolResult, error) {
 	pool := in.Pool
 	if pool == "" || !validZFSName(pool) || strings.Contains(pool, "/") {
 		return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid pool name"))
 	}
-
-	if zfs.OSType() == "freebsd" {
-		days := in.Body.ThresholdDays
-		if days <= 0 {
-			days = 35
-		}
-		out, err := h.runOp(ctx, "zfs_scrub_periodic_enable.yml", map[string]string{
-			"pool":           pool,
-			"threshold_days": strconv.Itoa(days),
-		})
-		auditLog(ctx, "scrub_schedule.set", pool, err)
-		if err != nil {
-			return PoolResult{}, playbookError(err, out)
-		}
-		return PoolResult{Pool: pool, Tasks: out.Steps()}, nil
+	if _, err := scheduler.Parse(in.Body.Schedule); err != nil {
+		return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid schedule: %w", err))
+	}
+	if ok, err := poolExists(pool); err != nil {
+		return PoolResult{}, err
+	} else if !ok {
+		return PoolResult{}, errStatus(http.StatusNotFound, fmt.Errorf("pool %q not found", pool))
 	}
 
-	// Linux: add to ZFS_SCRUB_POOLS — no schedule params required.
-	out, err := h.runOp(ctx, "zfs_scrub_zfsutils_enable.yml", map[string]string{"pool": pool})
+	sc := scrub.Schedule{Pool: pool, Cron: in.Body.Schedule}
+	var steps []ansible.TaskStep
+	if old, ok := h.scrub.Get(pool); ok {
+		sc.DebianPropBefore = old.DebianPropBefore
+	}
+	if job := scrub.DetectOSJob([]string{pool}); job.Mechanism == "zfsutils" && len(job.Pools) == 1 {
+		before, err := scrub.DebianPropValue(pool)
+		if err != nil {
+			return PoolResult{}, err
+		}
+		out, err := h.runLocal(ctx, ops.Step{
+			Name: "Exclude " + pool + " from the zfsutils monthly scrub",
+			Argv: []string{"zfs", "set", scrub.DebianProp + "=disable", pool},
+		})
+		if out != nil {
+			steps = append(steps, out.Steps()...)
+		}
+		if err != nil {
+			return PoolResult{}, localError(err, out)
+		}
+		if sc.DebianPropBefore == "" {
+			sc.DebianPropBefore = before
+		}
+	}
+	err := h.scrub.Set(sc)
+	steps = append(steps, h.recordStep(ctx, "Save scrub schedule ("+sc.Cron+")", err))
 	auditLog(ctx, "scrub_schedule.set", pool, err)
 	if err != nil {
-		return PoolResult{}, playbookError(err, out)
+		return PoolResult{}, opError(err, steps)
 	}
-	return PoolResult{Pool: pool, Tasks: out.Steps()}, nil
+	return PoolResult{Pool: pool, Tasks: steps}, nil
 }
 
-// ScrubScheduleRequest is the optional PUT /api/v1/pools/{pool}/scrub-schedule body.
-type ScrubScheduleRequest struct {
-	ThresholdDays int `json:"threshold_days,omitempty" doc:"FreeBSD periodic(8): scrub when the last scrub is older than this many days (default 35). Ignored on Linux."`
-}
-
-// deleteScrubSchedule handles DELETE /api/v1/pools/{pool}/scrub-schedule
-// Linux:   removes pool from ZFS_SCRUB_POOLS in /etc/default/zfs.
-// FreeBSD: removes pool from daily_scrub_zfs_pools in /etc/periodic.conf.
+// deleteScrubSchedule handles DELETE /api/v1/pools/{pool}/scrub-schedule,
+// restoring org.debian:periodic-scrub to what it was before.
 func (h *Handler) deleteScrubSchedule(ctx context.Context, in poolParam) (PoolResult, error) {
 	pool := in.Pool
 	if pool == "" || !validZFSName(pool) || strings.Contains(pool, "/") {
 		return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid pool name"))
 	}
-
-	playbook := "zfs_scrub_zfsutils_disable.yml"
-	if zfs.OSType() == "freebsd" {
-		playbook = "zfs_scrub_periodic_disable.yml"
+	sc, err := h.scrub.Remove(pool)
+	if errors.Is(err, scrub.ErrNotFound) {
+		return PoolResult{}, errStatus(http.StatusNotFound, fmt.Errorf("pool %q has no scrub schedule", pool))
 	}
-
-	out, err := h.runOp(ctx, playbook, map[string]string{"pool": pool})
-	auditLog(ctx, "scrub_schedule.delete", pool, err)
+	steps := []ansible.TaskStep{h.recordStep(ctx, "Remove scrub schedule", err)}
 	if err != nil {
-		return PoolResult{}, playbookError(err, out)
+		auditLog(ctx, "scrub_schedule.delete", pool, err)
+		return PoolResult{}, opError(err, steps)
 	}
-	return PoolResult{Pool: pool, Tasks: out.Steps()}, nil
+	if sc.DebianPropBefore != "" {
+		argv := []string{"zfs", "set", scrub.DebianProp + "=" + sc.DebianPropBefore, pool}
+		if sc.DebianPropBefore == "-" {
+			argv = []string{"zfs", "inherit", scrub.DebianProp, pool}
+		}
+		out, err := h.runLocal(ctx, ops.Step{Name: "Restore " + scrub.DebianProp + " on " + pool, Argv: argv})
+		if out != nil {
+			steps = append(steps, out.Steps()...)
+		}
+		if err != nil {
+			auditLog(ctx, "scrub_schedule.delete", pool, err)
+			return PoolResult{}, opError(err, steps)
+		}
+	}
+	auditLog(ctx, "scrub_schedule.delete", pool, nil)
+	return PoolResult{Pool: pool, Tasks: steps}, nil
 }
 
 // listAutoSnapshotSchedules handles GET /api/v1/auto-snapshot/schedules

@@ -31,6 +31,7 @@ import (
 	"dumpstore/internal/replication"
 	"dumpstore/internal/scheduler"
 	"dumpstore/internal/schema"
+	"dumpstore/internal/scrub"
 )
 
 // version is overridden at build time via:
@@ -160,6 +161,14 @@ func main() {
 		os.Exit(1)
 	}
 	autosnapRunner := autosnap.New(sched, b)
+	// Pool scrubs run on dumpstore's scheduler (#223), not the OS's job.
+	scrubStore, err := scrub.NewStore(*stateDir)
+	if err != nil {
+		slog.Error("failed to initialise scrub schedule store", "err", err)
+		os.Exit(1)
+	}
+	scrubRunner := scrub.NewRunner(scrubStore, sched)
+	scrubRunner.LoadAndRegisterAll()
 	// Only register tasks if the OS daemon isn't already managing snapshots.
 	// Takeover (POST /api/auto-snapshot/takeover) disables the daemon and
 	// calls Register at runtime; release reverses that.
@@ -178,7 +187,7 @@ func main() {
 	sched.Start(ctx)
 	defer sched.Stop()
 
-	apiHandler := api.NewHandler(runner, version, b, jobMgr, replRunner, autosnapRunner, cfg, store, *configPath)
+	apiHandler := api.NewHandler(runner, version, b, jobMgr, replRunner, autosnapRunner, scrubRunner, cfg, store, *configPath)
 	apiHandler.SetOtelInfo(otelx.Status())
 	if otelProviders != nil {
 		apiHandler.SetMetricsHandler(otelProviders.MetricsHandler)

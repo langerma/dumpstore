@@ -101,10 +101,8 @@ export async function loadAll() {
       if (tmShares !== null) storeSet('timeMachineShares', tmShares);
       if (iscsiTargets !== null) storeSet('iscsiTargets', iscsiTargets);
       if (scrubSchedules !== null) {
-        const schedData = scrubSchedules || { mode: 'zfsutils', schedules: [] };
-        storeSet('scrubScheduleMode', schedData.mode || 'zfsutils');
-        storeSet('scrubThresholdDays', schedData.threshold_days || 35);
-        storeSet('scrubSchedules', Object.fromEntries((schedData.schedules || []).map(s => [s.pool, s])));
+        storeSet('scrubOS', scrubSchedules.os || null);
+        storeSet('scrubSchedules', Object.fromEntries((scrubSchedules.schedules || []).map(s => [s.pool, s])));
       }
       if (autoSnapshotSchedules !== null) storeSet('autoSnapshot', autoSnapshotSchedules);
       if (schema !== null) storeSet('schema', schema);

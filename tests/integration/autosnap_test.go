@@ -51,41 +51,84 @@ func TestAutoSnapshotProperties(t *testing.T) {
 	apiStatus(t, http.StatusNotFound, "PUT", v1("/datasets/%s/auto-snapshot", testPool+"/itest-nonexistent"), map[string]string{propAutoSnap: "true"})
 }
 
-// TestScrubSchedule adds and removes the test pool from the scrub schedule.
-// The handler rewrites a host config file (/etc/default/zfs on Linux), so it
-// is backed up first and restored byte-for-byte afterwards.
+// TestScrubSchedule covers #223: schedules live in dumpstore's state and run
+// on its own scheduler. The OS's scrub configuration (/etc/default/zfs,
+// periodic.conf) is never written; on Debian/Ubuntu the pool is excluded
+// from the zfsutils monthly scrub through org.debian:periodic-scrub, and the
+// property's previous value is restored on removal.
 func TestScrubSchedule(t *testing.T) {
-	const conf, backup = "/etc/default/zfs", "/tmp/itest-default-zfs"
-	if _, err := vmExecErr("test -d /etc/default"); err != nil {
-		t.Skip("no /etc/default — scrub schedules are Linux zfsutils only in this test")
-	}
-	vmExec(t, "if [ -e "+conf+" ]; then cp -p "+conf+" "+backup+"; else rm -f "+backup+"; fi")
+	const prop = "org.debian:periodic-scrub"
+	osFiles := "cat /etc/default/zfs /etc/periodic.conf /etc/periodic.conf.local 2>/dev/null | cksum"
+	filesBefore := vmExec(t, osFiles)
+	propBefore := strings.TrimSpace(vmExec(t, "zfs get -H -o value "+prop+" "+testPool))
 	t.Cleanup(func() {
-		_, _ = vmExecErr("if [ -e " + backup + " ]; then mv " + backup + " " + conf + "; else rm -f " + conf + "; fi")
+		_, _ = api(t, "DELETE", v1("/pools/%s/scrub-schedule", testPool), nil)
+		if propBefore == "-" {
+			_, _ = vmExecErr("zfs inherit " + prop + " " + testPool)
+		} else {
+			_, _ = vmExecErr("zfs set " + prop + "=" + propBefore + " " + testPool)
+		}
 	})
 
-	scheduled := func() bool {
-		r := decode[struct {
-			Schedules []struct {
-				Pool string `json:"pool"`
-			} `json:"schedules"`
-		}](t, apiOK(t, "GET", "/api/v1/pools/scrub-schedules", nil))
-		for _, s := range r.Schedules {
+	type listing struct {
+		Schedules []struct {
+			Pool     string `json:"pool"`
+			Schedule string `json:"schedule"`
+		} `json:"schedules"`
+		OS struct {
+			Mechanism string   `json:"mechanism"`
+			Active    bool     `json:"active"`
+			Pools     []string `json:"pools"`
+		} `json:"os"`
+	}
+	get := func() listing {
+		return decode[listing](t, apiOK(t, "GET", "/api/v1/pools/scrub-schedules", nil))
+	}
+	scheduleOf := func(l listing) string {
+		for _, s := range l.Schedules {
 			if s.Pool == testPool {
-				return true
+				return s.Schedule
 			}
 		}
-		return false
+		return ""
 	}
-	assertTasks(t, apiOK(t, "PUT", v1("/pools/%s/scrub-schedule", testPool), map[string]any{}))
-	if !scheduled() {
-		t.Fatalf("pool %s not in scrub schedules after PUT", testPool)
+	before := get()
+	if before.OS.Mechanism == "" {
+		t.Fatalf("no OS scrub job in %+v", before)
 	}
+
+	assertTasks(t, apiOK(t, "PUT", v1("/pools/%s/scrub-schedule", testPool), map[string]string{"schedule": "0 3 * * 0"}))
+	after := get()
+	if got := scheduleOf(after); got != "0 3 * * 0" {
+		t.Fatalf("schedule after PUT = %q", got)
+	}
+	if after.OS.Mechanism == "zfsutils" {
+		if v := strings.TrimSpace(vmExec(t, "zfs get -H -o value "+prop+" "+testPool)); v != "disable" {
+			t.Errorf("%s on %s = %q, want disable (no double scrub)", prop, testPool, v)
+		}
+		for _, p := range after.OS.Pools {
+			if p == testPool {
+				t.Errorf("OS job still lists %s after dumpstore took it over", testPool)
+			}
+		}
+	}
+
+	apiStatus(t, http.StatusBadRequest, "PUT", v1("/pools/%s/scrub-schedule", testPool), map[string]string{"schedule": "every sunday"})
+	apiStatus(t, http.StatusNotFound, "PUT", v1("/pools/%s/scrub-schedule", "itestnopool"), map[string]string{"schedule": "0 3 * * 0"})
+	apiStatus(t, http.StatusBadRequest, "PUT", v1("/pools/%s/scrub-schedule", "bad@pool"), map[string]string{"schedule": "0 3 * * 0"})
+
 	assertTasks(t, apiOK(t, "DELETE", v1("/pools/%s/scrub-schedule", testPool), nil))
-	if scheduled() {
-		t.Fatalf("pool %s still in scrub schedules after DELETE", testPool)
+	if got := scheduleOf(get()); got != "" {
+		t.Fatalf("schedule still listed after DELETE: %q", got)
 	}
-	apiStatus(t, http.StatusBadRequest, "PUT", v1("/pools/%s/scrub-schedule", "bad@pool"), map[string]any{})
+	if v := strings.TrimSpace(vmExec(t, "zfs get -H -o value "+prop+" "+testPool)); v != propBefore {
+		t.Errorf("%s after DELETE = %q, want it restored to %q", prop, v, propBefore)
+	}
+	apiStatus(t, http.StatusNotFound, "DELETE", v1("/pools/%s/scrub-schedule", testPool), nil)
+
+	if got := vmExec(t, osFiles); got != filesBefore {
+		t.Errorf("OS scrub configuration changed: before %q, after %q", filesBefore, got)
+	}
 }
 
 type autosnapStatus struct {

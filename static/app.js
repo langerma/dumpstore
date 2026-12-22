@@ -15,8 +15,7 @@ import { api, delegate, esc, opLogDialog, toast, startOp, v1 } from './js/utils.
 subscribe(['sysinfo', 'version', 'schema'],                     renderSysInfo);
 subscribe(['sysinfo'],                                          renderSoftware);
 subscribe(['network'],                                          renderNetwork);
-subscribe(['pools', 'poolStatuses', 'scrubSchedules',
-           'scrubScheduleMode', 'scrubThresholdDays'],          renderPools);
+subscribe(['pools', 'poolStatuses', 'scrubSchedules', 'scrubOS'], renderPools);
 subscribe(['iostat'],                                           renderIOStat);
 subscribe(['smart'],                                            renderSMART);
 subscribe(['datasets', 'aclStatus', 'smbShares', 'iscsiTargets',

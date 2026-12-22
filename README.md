@@ -25,7 +25,7 @@ If you run a Helios64, an old server, or any ZFS box where you care about what i
 - Pool overview with health, usage, fragmentation, dedup ratio, vdev tree, live I/O statistics, and S.M.A.R.T. health per drive
 - Create, import, and export pools; add data vdevs, cache, log, and spare devices
 - Replace, offline, and online devices with resilver progress
-- Start/cancel scrubs and configure periodic scrub schedules
+- Start/cancel scrubs and schedule them per pool (cron) on dumpstore's own scheduler; the OS's scrub job is shown, never edited, and on Debian/Ubuntu a scheduled pool is excluded from it so it isn't scrubbed twice
 
 **Datasets & snapshots**
 - Per-pool dataset browser with a detail drawer for inline property editing, sharing, permissions (ACLs and the mountpoint's owner), and snapshots
