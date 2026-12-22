@@ -81,6 +81,7 @@
 | Safe writes in user homes and `smb.conf` | v0.3.0     | `~/.ssh/authorized_keys` is handled in Go, confined to the home (`os.Root`) and replaced atomically; a symlinked or hard-linked key file, or one not owned by the user, is refused with `409` instead of being followed as root. Every value rendered into `smb.conf` is validated per field (`400`) and re-checked for control characters before writing, so no newline can add a parameter or section. Closes #215, #216, #217 |
 | Secret-free iSCSI CHAP (Linux) | Unreleased | CHAP credentials are piped to `targetcli`'s stdin instead of argv, where `ps` exposed them to every local user; the create playbook then verifies the saved config, since stdin mode always exits 0. Usernames and secrets reject whitespace (`400`). Closes #218 |
 | .deb / .rpm packages        | v0.3.1     | Every GitHub Release ships `dumpstore_<version>_{amd64,arm64}.deb` and `dumpstore-<version>-1.{x86_64,aarch64}.rpm` next to the tarballs, built by `make packages` (nfpm, pinned) from the `make release` trees; FHS layout under `/usr/lib/dumpstore`, systemd unit generated from the single `contrib/dumpstore.service`, ZFS only a weak dep on rpm, shared maintainer scriptlets (never auto-enables); `release-smoke` builds + inspects them per PR and a `package-install` CI job install-tests the deb in an `ubuntu:24.04` container. Closes #142 |
+| Special / dedup vdevs       | Unreleased | Create Pool assigns each disk a role (data, special, dedup, log, cache, spare) for a single `zpool create`; Expand adds special/dedup vdevs (mirrored by default, type-to-confirm); special/dedup disks get Replace/Offline/Online and their vdev Remove; `special_small_blocks` in the dataset drawer; closes #180 |
 
 ---
 
@@ -103,7 +104,6 @@ Every row carries a **Scope** verdict from the [manage-vs-integrate boundary](AG
 | FreeBSD port (sysutils/dumpstore)  | Medium   | internal | [#89](https://github.com/langerma/dumpstore/issues/89) | Port skeleton in contrib/, poudriere testing, ports-tree submission |
 | ZFS native encryption              | Low      | manage | [#20](https://github.com/langerma/dumpstore/issues/20) | Load/unload keys, keystatus display |
 | OTEL ZFS read-path spans           | Low      | integrate | [#167](https://github.com/langerma/dumpstore/issues/167) | Child spans for `internal/zfs` read commands; needs ctx threaded through read helpers. Split out of #49 |
-| Special / dedup vdevs              | Medium   | manage | [#180](https://github.com/langerma/dumpstore/issues/180) | Add special (metadata/small blocks) and dedup vdevs via Expand (mirrored by default, type-to-confirm); Replace/Offline/Online for their disks; `special_small_blocks` in the dataset drawer |
 | Write-path and ownership refactor  | Low      | internal | [#228](https://github.com/langerma/dumpstore/issues/228) | Dataset destroy/rename via Ansible, private exec helpers, takeover drift from AGENTS.md |
 
 ---

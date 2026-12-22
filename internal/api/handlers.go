@@ -86,6 +86,11 @@ var (
 	// reCompressionValue matches a ZFS compression property value
 	// (off, on, lz4, zstd, zstd-fast, gzip-9, …).
 	reCompressionValue = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+	// reSmallBlocks matches a special_small_blocks value: 0 or a byte count
+	// with an optional K/M suffix. Power-of-2 and range rules differ by
+	// OpenZFS version and are left to zfs set (#180).
+	reSmallBlocks = regexp.MustCompile(`^(0|[1-9][0-9]*[KkMm]?)$`)
 )
 
 // validZFSName returns true if s is a safe ZFS dataset/pool path (no snapshot suffix).

@@ -1003,9 +1003,21 @@
           <div class="loading">Loading devices&hellip;</div>
         </div>
       </div>
+      <div class="form-row" id="createPoolMirrorSpecialRow" style="display:none">
+        <label class="checkbox-label"><input type="checkbox" id="createPoolMirrorSpecial" checked> Mirror the special devices</label>
+      </div>
+      <div class="form-row" id="createPoolMirrorDedupRow" style="display:none">
+        <label class="checkbox-label"><input type="checkbox" id="createPoolMirrorDedup" checked> Mirror the dedup devices</label>
+      </div>
+      <div class="form-row" id="createPoolMirrorLogRow" style="display:none">
+        <label class="checkbox-label"><input type="checkbox" id="createPoolMirrorLog"> Mirror the log devices</label>
+      </div>
+      <div class="delete-warning" id="createPoolClassWarning" style="display:none">
+        <p>⚠ An unmirrored special or dedup vdev is a single point of failure. <strong>Losing it loses the whole pool.</strong></p>
+      </div>
       <div class="delete-warning">
-        ⚠ Creating a pool <strong>destroys all existing data</strong> on the
-        selected devices. This cannot be undone.
+        <p>⚠ Creating a pool <strong>destroys all existing data</strong> on the
+        selected devices. This cannot be undone.</p>
       </div>
       <label class="confirm-label">
         Type the pool name to confirm:
@@ -1048,6 +1060,8 @@
           <option value="cache">Cache device (L2ARC)</option>
           <option value="log">Log device (SLOG)</option>
           <option value="spare">Hot spare</option>
+          <option value="special">Special vdev (metadata / small blocks)</option>
+          <option value="dedup">Dedup table vdev</option>
         </select>
       </div>
       <div class="form-row" id="expandPoolVdevTypeRow">
@@ -1060,10 +1074,10 @@
           <option value="raidz3">raidz3</option>
         </select>
       </div>
-      <div class="form-row" id="expandPoolLogMirrorRow" style="display:none">
+      <div class="form-row" id="expandPoolMirrorRow" style="display:none">
         <label class="checkbox-label">
-          <input type="checkbox" id="expandPoolLogMirror">
-          Mirror the log devices
+          <input type="checkbox" id="expandPoolMirror">
+          Mirror the devices
         </label>
       </div>
       <div class="form-row">
@@ -1073,9 +1087,14 @@
         </div>
       </div>
       <div class="delete-warning" id="expandPoolDataWarning">
-        ⚠ Adding a data vdev is <strong>irreversible</strong> on most pool
+        <p>⚠ Adding a data vdev is <strong>irreversible</strong> on most pool
         layouts. A vdev that doesn't match the pool's existing redundancy
-        (e.g. a single disk added to a mirror pool) weakens the whole pool.
+        (e.g. a single disk added to a mirror pool) weakens the whole pool.</p>
+      </div>
+      <div class="delete-warning" id="expandPoolClassWarning" style="display:none">
+        <p>⚠ The pool's metadata (special) or dedup table moves to this vdev. <strong>Losing it loses the whole pool.</strong></p>
+        <p id="expandPoolUnmirroredWarning">Unmirrored, one failed disk is enough.</p>
+        <p>It can't be removed again from pools with raidz data vdevs.</p>
       </div>
       <label class="confirm-label" id="expandPoolConfirmRow">
         Type the pool name to confirm:

@@ -23,7 +23,7 @@ If you run a Helios64, an old server, or any ZFS box where you care about what i
 
 **Pools & disks**
 - Pool overview with health, usage, fragmentation, dedup ratio, vdev tree, live I/O statistics, and S.M.A.R.T. health per drive (passed / failed / unknown when the drive reports no verdict; device types autodetected, RAID-controller members read individually)
-- Create, import, and export pools; add data vdevs, cache, log, and spare devices
+- Create, import, and export pools; create with or add data, special (metadata / small blocks), dedup, log, cache, and spare vdevs; replace, offline, online, and remove their disks
 - Replace, offline, and online devices with resilver progress; the disk picker marks disks already in a pool (also when the pool uses FreeBSD GEOM labels)
 - Start/cancel scrubs and schedule them per pool (cron) on dumpstore's own scheduler; the OS's scrub job is shown, never edited, and on Debian/Ubuntu a scheduled pool is excluded from it so it isn't scrubbed twice
 

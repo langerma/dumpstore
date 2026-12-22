@@ -28,11 +28,16 @@ var vdevTypeMinDevices = map[string]int{
 
 // CreatePoolRequest is the POST /api/v1/pools body.
 type CreatePoolRequest struct {
-	Name        string   `json:"name"`
-	VdevType    string   `json:"vdev_type" enum:"single,mirror,raidz1,raidz2,raidz3,draid,draid2,draid3"`
-	Devices     []string `json:"devices"`
-	Ashift      string   `json:"ashift,omitempty" doc:"9–16; empty for the zpool default"`
-	Compression string   `json:"compression,omitempty" doc:"Root dataset compression; empty for the default"`
+	Name        string     `json:"name"`
+	VdevType    string     `json:"vdev_type" enum:"single,mirror,raidz1,raidz2,raidz3,draid,draid2,draid3"`
+	Devices     []string   `json:"devices"`
+	Ashift      string     `json:"ashift,omitempty" doc:"9–16; empty for the zpool default"`
+	Compression string     `json:"compression,omitempty" doc:"Root dataset compression; empty for the default"`
+	Special     *ClassVdev `json:"special,omitempty" doc:"Optional special (metadata / small blocks) vdev"`
+	Dedup       *ClassVdev `json:"dedup,omitempty" doc:"Optional dedup-table vdev"`
+	Log         *ClassVdev `json:"log,omitempty" doc:"Optional log (SLOG) vdev"`
+	Cache       []string   `json:"cache,omitempty" doc:"Optional cache (L2ARC) devices"`
+	Spare       []string   `json:"spare,omitempty" doc:"Optional hot spares"`
 }
 
 // AddVdevRequest is the POST /api/v1/pools/{pool}/vdevs body.
@@ -46,8 +51,10 @@ type AddDevicesRequest struct {
 	Devices []string `json:"devices"`
 }
 
-// AddLogRequest is the POST /api/v1/pools/{pool}/log body.
-type AddLogRequest struct {
+// ClassVdev is a vdev of an allocation class that may be mirrored: log,
+// special or dedup. It is the body of POST /api/v1/pools/{pool}/{log,special,dedup}
+// and an optional group of POST /api/v1/pools.
+type ClassVdev struct {
 	Devices []string `json:"devices"`
 	Mirror  bool     `json:"mirror,omitempty"`
 }
@@ -75,28 +82,9 @@ func (h *Handler) createPool(ctx context.Context, in struct {
 	Body CreatePoolRequest `body:""`
 }) (PoolResult, error) {
 	req := in.Body
-	if !validPoolName(req.Name) {
-		return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid pool name"))
-	}
-	minDevs, ok := vdevTypeMinDevices[req.VdevType]
-	if !ok {
-		return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid vdev_type (single, mirror, raidz1-3, draid, draid2, draid3)"))
-	}
-	if len(req.Devices) < minDevs {
-		return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("%s requires at least %d devices", req.VdevType, minDevs))
-	}
-	for _, d := range req.Devices {
-		if !validVdevName(d) {
-			return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid device %q", d))
-		}
-	}
-	if req.Ashift != "" {
-		if v, err := strconv.Atoi(req.Ashift); err != nil || v < 9 || v > 16 {
-			return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("ashift must be between 9 and 16"))
-		}
-	}
-	if req.Compression != "" && !reCompressionValue.MatchString(req.Compression) {
-		return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid compression value"))
+	argv, err := createPoolArgv(req)
+	if err != nil {
+		return PoolResult{}, errStatus(http.StatusBadRequest, err)
 	}
 	// Refuse to overwrite an existing pool of the same name.
 	pools, err := zfs.ListPools()
@@ -107,6 +95,44 @@ func (h *Handler) createPool(ctx context.Context, in struct {
 		if p.Name == req.Name {
 			return PoolResult{}, errStatus(http.StatusConflict, fmt.Errorf("pool %q already exists", req.Name))
 		}
+	}
+
+	out, err := h.runLocal(ctx, ops.Step{Name: "Create pool " + req.Name, Argv: argv})
+	auditLog(ctx, "pool.create", strings.Join(argv[2:], " "), err)
+	if err != nil {
+		return PoolResult{}, localError(err, out)
+	}
+	h.publishPools()
+	h.publishDatasets()
+	return PoolResult{Pool: req.Name, Tasks: out.Steps()}, nil
+}
+
+// createPoolArgv validates a create request and builds its `zpool create`
+// argv: the data vdev, then the optional special, dedup, log, cache and spare
+// groups. A device may appear in only one group. Layout rules (e.g. a
+// single-disk special on a mirror pool) are left to zpool, which refuses
+// them because dumpstore never passes -f.
+func createPoolArgv(req CreatePoolRequest) ([]string, error) {
+	if !validPoolName(req.Name) {
+		return nil, fmt.Errorf("invalid pool name")
+	}
+	minDevs, ok := vdevTypeMinDevices[req.VdevType]
+	if !ok {
+		return nil, fmt.Errorf("invalid vdev_type (single, mirror, raidz1-3, draid, draid2, draid3)")
+	}
+	if len(req.Devices) < minDevs {
+		return nil, fmt.Errorf("%s requires at least %d devices", req.VdevType, minDevs)
+	}
+	if err := validDevices(req.Devices); err != nil {
+		return nil, err
+	}
+	if req.Ashift != "" {
+		if v, err := strconv.Atoi(req.Ashift); err != nil || v < 9 || v > 16 {
+			return nil, fmt.Errorf("ashift must be between 9 and 16")
+		}
+	}
+	if req.Compression != "" && !reCompressionValue.MatchString(req.Compression) {
+		return nil, fmt.Errorf("invalid compression value")
 	}
 
 	// "single" (striped, no redundancy) passes devices without a vdev
@@ -123,14 +149,72 @@ func (h *Handler) createPool(ctx context.Context, in struct {
 		argv = append(argv, req.VdevType)
 	}
 	argv = append(argv, req.Devices...)
-	out, err := h.runLocal(ctx, ops.Step{Name: "Create pool " + req.Name, Argv: argv})
-	auditLog(ctx, "pool.create", req.Name+" "+req.VdevType+" ["+strings.Join(req.Devices, " ")+"]", err)
-	if err != nil {
-		return PoolResult{}, localError(err, out)
+
+	seen := map[string]bool{}
+	all := append([]string{}, req.Devices...)
+	for _, g := range []struct {
+		class string
+		vdev  *ClassVdev
+	}{{"special", req.Special}, {"dedup", req.Dedup}, {"log", req.Log}} {
+		if g.vdev == nil || len(g.vdev.Devices) == 0 {
+			continue
+		}
+		args, err := classVdevArgs(g.class, *g.vdev)
+		if err != nil {
+			return nil, err
+		}
+		argv = append(argv, args...)
+		all = append(all, g.vdev.Devices...)
 	}
-	h.publishPools()
-	h.publishDatasets()
-	return PoolResult{Pool: req.Name, Tasks: out.Steps()}, nil
+	for _, g := range []struct {
+		class   string
+		devices []string
+	}{{"cache", req.Cache}, {"spare", req.Spare}} {
+		if len(g.devices) == 0 {
+			continue
+		}
+		if err := validDevices(g.devices); err != nil {
+			return nil, err
+		}
+		argv = append(append(argv, g.class), g.devices...)
+		all = append(all, g.devices...)
+	}
+	for _, d := range all {
+		if seen[d] {
+			return nil, fmt.Errorf("device %q is used twice", d)
+		}
+		seen[d] = true
+	}
+	return argv, nil
+}
+
+// validDevices checks every device identifier.
+func validDevices(devices []string) error {
+	for _, d := range devices {
+		if !validVdevName(d) {
+			return fmt.Errorf("invalid device %q", d)
+		}
+	}
+	return nil
+}
+
+// classVdevArgs validates a log/special/dedup vdev and returns its zpool
+// arguments: the class keyword, "mirror" if mirrored, then the devices.
+func classVdevArgs(class string, v ClassVdev) ([]string, error) {
+	if len(v.Devices) == 0 {
+		return nil, fmt.Errorf("at least one %s device required", class)
+	}
+	if err := validDevices(v.Devices); err != nil {
+		return nil, err
+	}
+	args := []string{class}
+	if v.Mirror {
+		if len(v.Devices) < 2 {
+			return nil, fmt.Errorf("a mirrored %s vdev requires at least 2 devices", class)
+		}
+		args = append(args, "mirror")
+	}
+	return append(args, v.Devices...), nil
 }
 
 // addDataVdev handles POST /api/v1/pools/{pool}/vdevs
@@ -171,19 +255,44 @@ func (h *Handler) addSpareDevice(ctx context.Context, in struct {
 // Body: { "devices": [...], "mirror": bool }
 func (h *Handler) addLogDevice(ctx context.Context, in struct {
 	poolParam
-	Body AddLogRequest `body:""`
+	Body ClassVdev `body:""`
 }) (PoolResult, error) {
-	vdevType := ""
-	if in.Body.Mirror {
-		if len(in.Body.Devices) < 2 {
-			return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("a mirrored log requires at least 2 devices"))
-		}
-		vdevType = "mirror"
-	}
-	return h.addPoolDevices(ctx, in.Pool, "log", vdevType, in.Body.Devices)
+	return h.addClassVdev(ctx, in.Pool, "log", in.Body)
 }
 
-// addPoolDevices validates and dispatches a `zpool add`.
+// addSpecialVdev handles POST /api/v1/pools/{pool}/special
+// Body: { "devices": [...], "mirror": bool }. Losing the special vdev loses
+// the pool; the UI mirrors it by default.
+func (h *Handler) addSpecialVdev(ctx context.Context, in struct {
+	poolParam
+	Body ClassVdev `body:""`
+}) (PoolResult, error) {
+	return h.addClassVdev(ctx, in.Pool, "special", in.Body)
+}
+
+// addDedupVdev handles POST /api/v1/pools/{pool}/dedup
+// Body: { "devices": [...], "mirror": bool }
+func (h *Handler) addDedupVdev(ctx context.Context, in struct {
+	poolParam
+	Body ClassVdev `body:""`
+}) (PoolResult, error) {
+	return h.addClassVdev(ctx, in.Pool, "dedup", in.Body)
+}
+
+// addClassVdev adds a log, special or dedup vdev via `zpool add`.
+func (h *Handler) addClassVdev(ctx context.Context, pool, class string, v ClassVdev) (PoolResult, error) {
+	if !validPoolName(pool) {
+		return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid pool name"))
+	}
+	args, err := classVdevArgs(class, v)
+	if err != nil {
+		return PoolResult{}, errStatus(http.StatusBadRequest, err)
+	}
+	return h.runAdd(ctx, pool, class, v.Devices, append([]string{"zpool", "add", pool}, args...))
+}
+
+// addPoolDevices validates and dispatches a `zpool add` of a data vdev
+// (optional topology keyword) or cache/spare devices (class keyword).
 func (h *Handler) addPoolDevices(ctx context.Context, pool, kind, vdevType string, devices []string) (PoolResult, error) {
 	if !validPoolName(pool) {
 		return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid pool name"))
@@ -191,28 +300,25 @@ func (h *Handler) addPoolDevices(ctx context.Context, pool, kind, vdevType strin
 	if len(devices) == 0 {
 		return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("at least one device required"))
 	}
-	for _, d := range devices {
-		if !validVdevName(d) {
-			return PoolResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid device %q", d))
-		}
+	if err := validDevices(devices); err != nil {
+		return PoolResult{}, errStatus(http.StatusBadRequest, err)
 	}
-	// Data vdevs take an optional topology keyword; cache/log/spare use the
-	// zpool class keyword, with log additionally allowing a mirror keyword.
+	return h.runAdd(ctx, pool, kind, devices, addVdevArgv(pool, kind, vdevType, devices))
+}
+
+// addVdevArgv builds `zpool add` for a data vdev or cache/spare devices.
+func addVdevArgv(pool, kind, vdevType string, devices []string) []string {
 	argv := []string{"zpool", "add", pool}
-	switch kind {
-	case "data":
-		if vdevType != "" && vdevType != "single" {
-			argv = append(argv, vdevType)
-		}
-	case "log":
-		argv = append(argv, "log")
-		if vdevType == "mirror" {
-			argv = append(argv, "mirror")
-		}
-	default: // cache, spare
+	if kind != "data" {
 		argv = append(argv, kind)
+	} else if vdevType != "" && vdevType != "single" {
+		argv = append(argv, vdevType)
 	}
-	argv = append(argv, devices...)
+	return append(argv, devices...)
+}
+
+// runAdd runs a built `zpool add`, audits it and publishes the pool update.
+func (h *Handler) runAdd(ctx context.Context, pool, kind string, devices, argv []string) (PoolResult, error) {
 	out, err := h.runLocal(ctx, ops.Step{Name: "Add " + kind + " devices to " + pool, Argv: argv})
 	auditLog(ctx, "pool.add_"+kind, pool+" ["+strings.Join(devices, " ")+"]", err)
 	if err != nil {
@@ -223,7 +329,8 @@ func (h *Handler) addPoolDevices(ctx context.Context, pool, kind, vdevType strin
 }
 
 // removePoolDevice handles DELETE /api/v1/pools/{pool}/devices/{device}
-// Removes a cache, log, or spare device via `zpool remove`. (zpool itself
+// Removes a cache, log or spare device, or a special/dedup/data top-level
+// vdev (e.g. mirror-1), via `zpool remove`. (zpool itself
 // decides whether the removal is legal for the given vdev.)
 func (h *Handler) removePoolDevice(ctx context.Context, in poolDeviceParam) (PoolResult, error) {
 	if !validPoolName(in.Pool) {

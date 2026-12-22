@@ -245,3 +245,146 @@ func setScanSuspend(t *testing.T, on bool) {
 	vmExec(t, "if [ \"$(uname -s)\" = FreeBSD ]; then sysctl vfs.zfs.scan_suspend_progress="+v+" >/dev/null; "+
 		"else echo "+v+" > /sys/module/zfs/parameters/zfs_scan_suspend_progress; fi")
 }
+
+// sectionVdevs returns the top-level vdevs (mirror-N or a single disk) of a
+// zpool-status section such as "special" or "dedup".
+func sectionVdevs(d poolDetail, section string) []string {
+	var cur string
+	var out []string
+	for _, v := range d.Vdevs {
+		switch {
+		case v.Depth == 0:
+			cur = v.Name
+		case v.Depth == 1 && cur == section:
+			out = append(out, v.Name)
+		}
+	}
+	return out
+}
+
+// TestPoolSpecialDedup covers special and dedup vdevs (#180): a pool created
+// with a special mirror and a cache device in one request, ZFS's refusal of a
+// single-disk special on a mirror pool, a dedup mirror added via Expand,
+// offline/online/replace of a special member, special_small_blocks, removal
+// of both classes, and adding a special mirror via Expand.
+//
+// The class vdevs are sparse files on the VM (validVdevName accepts absolute
+// paths; the issue's checks used file vdevs too), so three scratch disks are
+// enough. The pool is created with ashift=12 so the file vdevs added later
+// match the disks: zpool remove needs one sector size across top-level vdevs.
+func TestPoolSpecialDedup(t *testing.T) {
+	if len(testDisks) < 3 {
+		skipMissingTool(t, "need 3 test disks, have %v (set DUMPSTORE_TEST_DISKS)", testDisks)
+	}
+	for _, d := range testDisks[:3] {
+		if _, err := vmExecErr("test -e " + d); err != nil {
+			skipMissingTool(t, "test disk %s not attached to VM %s", d, vmName)
+		}
+	}
+	d0, d1, d2 := testDisks[0], testDisks[1], testDisks[2]
+	f := map[string]string{}
+	var files []string
+	for _, n := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+		f[n] = "/var/tmp/itest-cls-" + n + ".img"
+		files = append(files, f[n])
+	}
+	cleanupItestPool()
+	t.Cleanup(func() {
+		cleanupItestPool()
+		_, _ = vmExecErr("rm -f " + strings.Join(files, " "))
+	})
+	vmExec(t, "rm -f "+strings.Join(files, " ")+" && truncate -s 1G "+strings.Join(files, " "))
+
+	inSection := func(section, dev string) bool {
+		d, ok := poolStatus(t, itestPool)
+		if !ok {
+			return false
+		}
+		cur := ""
+		for _, v := range d.Vdevs {
+			if v.Depth == 0 {
+				cur = v.Name
+			} else if cur == section && v.Name == dev {
+				return true
+			}
+		}
+		return false
+	}
+
+	// 1. Create with a special mirror and a cache device in one zpool create.
+	assertTasks(t, apiOK(t, "POST", "/api/v1/pools", map[string]any{
+		"name": itestPool, "vdev_type": "mirror", "devices": []string{d0, d1}, "ashift": "12",
+		"special": map[string]any{"devices": []string{f["a"], f["b"]}, "mirror": true},
+		"cache":   []string{f["f"]},
+	}))
+	if !inSection("special", f["a"]) || !inSection("special", f["b"]) || !inSection("cache", f["f"]) {
+		d, _ := poolStatus(t, itestPool)
+		t.Fatalf("special/cache missing after create: %+v", d.Vdevs)
+	}
+
+	// 2. A single-disk special on a mirror pool: zpool refuses (no -f).
+	body := apiStatus(t, http.StatusInternalServerError, "POST", v1("/pools/%s/special", itestPool),
+		map[string]any{"devices": []string{d2}})
+	if !strings.Contains(string(body), "mismatched replication level") {
+		t.Fatalf("single-disk special not refused for its replication level: %s", truncate(body, 500))
+	}
+
+	// 3. Dedup mirror via Expand.
+	assertTasks(t, apiOK(t, "POST", v1("/pools/%s/dedup", itestPool),
+		map[string]any{"devices": []string{f["c"], f["d"]}, "mirror": true}))
+	waitFor(t, "dedup mirror visible", 30*time.Second, func() bool {
+		return inSection("dedup", f["c"]) && inSection("dedup", f["d"])
+	})
+
+	// 4. Offline and online a special member.
+	apiOK(t, "POST", v1("/pools/%s/devices/%s/offline", itestPool, f["b"]), nil)
+	waitFor(t, "special member offline", 30*time.Second, func() bool {
+		d, ok := poolStatus(t, itestPool)
+		return ok && vdevState(d, f["b"]) == "OFFLINE"
+	})
+	apiOK(t, "POST", v1("/pools/%s/devices/%s/online", itestPool, f["b"]), nil)
+	waitFor(t, "special member online", time.Minute, func() bool {
+		d, ok := poolStatus(t, itestPool)
+		return ok && d.State == "ONLINE" && vdevState(d, f["b"]) == "ONLINE"
+	})
+
+	// 5. Replace a special member; it resilvers.
+	apiOK(t, "POST", v1("/pools/%s/devices/%s/replace", itestPool, f["a"]), map[string]string{"new_device": f["e"]})
+	waitFor(t, "resilver onto "+f["e"], 2*time.Minute, func() bool {
+		d, ok := poolStatus(t, itestPool)
+		return ok && d.State == "ONLINE" && inSection("special", f["e"]) && !hasVdev(d, f["a"])
+	})
+
+	// 6. special_small_blocks: set, read back, refuse garbage, inherit.
+	apiOK(t, "PATCH", v1("/datasets/%s", itestPool), map[string]string{"special_small_blocks": "4K"})
+	props := decode[map[string]struct {
+		Value  string `json:"value"`
+		Source string `json:"source"`
+	}](t, apiOK(t, "GET", v1("/datasets/%s/properties", itestPool), nil))
+	if p := props["special_small_blocks"]; p.Value != "4K" || p.Source != "local" {
+		t.Fatalf("special_small_blocks after set: %+v", p)
+	}
+	apiStatus(t, http.StatusBadRequest, "PATCH", v1("/datasets/%s", itestPool), map[string]string{"special_small_blocks": "abc"})
+	apiOK(t, "PATCH", v1("/datasets/%s", itestPool), map[string]string{"special_small_blocks": ""})
+
+	// 7. Remove the special and the dedup vdev (mirror-N from status).
+	for _, section := range []string{"special", "dedup"} {
+		d, _ := poolStatus(t, itestPool)
+		tops := sectionVdevs(d, section)
+		if len(tops) != 1 {
+			t.Fatalf("%s top-level vdevs: %v, want one", section, tops)
+		}
+		assertTasks(t, apiOK(t, "DELETE", v1("/pools/%s/devices/%s", itestPool, tops[0]), nil))
+		waitFor(t, section+" removed", 2*time.Minute, func() bool {
+			d, ok := poolStatus(t, itestPool)
+			return ok && len(sectionVdevs(d, section)) == 0
+		})
+	}
+
+	// 8. Special mirror via Expand, on fresh files.
+	assertTasks(t, apiOK(t, "POST", v1("/pools/%s/special", itestPool),
+		map[string]any{"devices": []string{f["g"], f["h"]}, "mirror": true}))
+	waitFor(t, "special mirror via Expand", 30*time.Second, func() bool {
+		return inSection("special", f["g"]) && inSection("special", f["h"])
+	})
+}

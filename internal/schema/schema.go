@@ -155,6 +155,13 @@ var allProperties = []Property{
 		Name: "mountpoint", Label: "Mountpoint",
 		InputType: "text", Editable: true, Create: true, AppliesTo: fsOnly,
 	},
+	{
+		// Text, not select: the accepted values differ by OpenZFS version
+		// (2.2 wants 0 or a power of 2 from 512 to 16M, 2.4 takes any size),
+		// so zfs set validates them (#180).
+		Name: "special_small_blocks", Label: "Special Small Blocks",
+		InputType: "text", Editable: true, Create: false, AppliesTo: fsOnly,
+	},
 }
 
 // All returns every property definition regardless of OS.

@@ -436,11 +436,13 @@ Update dataset properties. Any subset of editable properties may be sent. An emp
 
 A `mountpoint` change is subject to the [reference guard](#reference-guard-409).
 
-Editable properties: `compression`, `quota`, `mountpoint`, `recordsize`, `atime`, `exec`, `sync`, `dedup`, `copies`, `xattr`, `readonly`, `acltype`, `sharenfs`, `sharesmb`.
+Editable properties: `compression`, `quota`, `mountpoint`, `recordsize`, `atime`, `exec`, `sync`, `dedup`, `copies`, `xattr`, `readonly`, `acltype`, `sharenfs`, `sharesmb`, `special_small_blocks`.
+
+`special_small_blocks` takes `0` or a size (`4K`, `65536`; `400` otherwise). Which sizes are accepted beyond that depends on the OpenZFS version (2.2 wants 0 or a power of 2 from 512 to 16M), so `zfs set` validates it.
 
 ### GET /api/v1/datasets/{name}/properties
 
-Returns the editable properties of one dataset, each with its value and source. Runs `zfs get -H` for `compression, quota, mountpoint, recordsize, atime, exec, sync, dedup, copies, xattr, readonly, acltype, sharenfs, sharesmb`.
+Returns the editable properties of one dataset, each with its value and source. Runs `zfs get -H` for `compression, quota, mountpoint, recordsize, atime, exec, sync, dedup, copies, xattr, readonly, acltype, sharenfs, sharesmb, special_small_blocks`.
 
 ```json
 {
@@ -837,11 +839,18 @@ Create a new pool via `zpool create`. **Destroys all existing data on the select
   "vdev_type": "mirror",
   "devices": ["/dev/sdb", "/dev/sdc"],
   "ashift": "12",
-  "compression": "zstd"
+  "compression": "zstd",
+  "special": { "devices": ["/dev/nvme0n1", "/dev/nvme1n1"], "mirror": true },
+  "dedup": { "devices": ["/dev/nvme2n1", "/dev/nvme3n1"], "mirror": true },
+  "log": { "devices": ["/dev/nvme4n1"] },
+  "cache": ["/dev/sdf"],
+  "spare": ["/dev/sdg"]
 }
 ```
 
-`vdev_type`: `single` (stripe, no redundancy keyword), `mirror`, `raidz1`, `raidz2`, `raidz3`, `draid`, `draid2`, `draid3`. Minimum device counts are enforced (mirror ≥ 2, raidzN ≥ N+1, draidN ≥ N+1). `ashift` (9–16) and `compression` are optional. Returns `409` if a pool with that name already exists. Returns task steps (runs in-process, no playbook).
+`vdev_type`: `single` (stripe, no redundancy keyword), `mirror`, `raidz1`, `raidz2`, `raidz3`, `draid`, `draid2`, `draid3`. Minimum device counts are enforced (mirror ≥ 2, raidzN ≥ N+1, draidN ≥ N+1). `ashift` (9–16) and `compression` are optional.
+
+`special`, `dedup`, `log` (`{devices, mirror}`, mirror needs ≥ 2 devices), `cache` and `spare` (device lists) are optional; empty groups are omitted. They follow the data devices in that order: `zpool create … tank mirror sdb sdc special mirror … dedup mirror … log … cache … spare …`. A device listed in two groups is a `400`. dumpstore never passes `-f`, so zpool refuses layouts whose redundancy doesn't match (e.g. a mirrored special on a single-disk pool: "mismatched replication level"), returned as `500` with `tasks`. Returns `409` if a pool with that name already exists. Returns task steps (runs in-process, no playbook).
 
 ### GET /api/v1/pools/importable
 
@@ -876,15 +885,15 @@ Add a data vdev via `zpool add`. **Irreversible on most pool layouts** — the U
 
 `vdev_type`: `single`, `mirror`, `raidz1`, `raidz2`, `raidz3` (minimum device counts enforced). Returns task steps (runs in-process, no playbook).
 
-### POST /api/v1/pools/{pool}/cache · /log · /spare
+### POST /api/v1/pools/{pool}/cache · /log · /spare · /special · /dedup
 
-Adds auxiliary devices: an L2ARC cache, a SLOG log, or a hot spare. Runs in-process as `zpool add <pool> cache|log [mirror]|spare <devices…>`. No playbook runs.
+Adds auxiliary devices: an L2ARC cache, a SLOG log, a hot spare, a special vdev (metadata and, per `special_small_blocks`, small file blocks), or a dedup-table vdev. Runs in-process as `zpool add <pool> cache|spare|log [mirror]|special [mirror]|dedup [mirror] <devices…>`. No playbook runs.
 
 ```json
-{ "devices": ["/dev/nvme0n1"] }
+{ "devices": ["/dev/nvme0n1", "/dev/nvme1n1"], "mirror": true }
 ```
 
-For `/log`, an optional `"mirror": true` adds the `mirror` keyword and requires at least 2 devices.
+For `/log`, `/special` and `/dedup`, an optional `"mirror": true` adds the `mirror` keyword and requires at least 2 devices (body type `ClassVdev`). Losing a special or dedup vdev loses the pool, so the UI mirrors them by default. zpool refuses a special/dedup vdev whose redundancy doesn't match the data vdevs (e.g. a single disk on a mirror pool), which returns `500` with `tasks`.
 
 Validation (`400`):
 - `pool` must be a valid pool name, with no `/`
@@ -899,7 +908,7 @@ If `zpool add` itself fails, the request returns `500` with `tasks`. On success,
 
 ### DELETE /api/v1/pools/{pool}/devices/{device}
 
-Remove a cache, log, or spare device via `zpool remove`. zpool itself rejects removals that aren't legal for the given vdev. Returns task steps (runs in-process, no playbook).
+Remove a cache, log, or spare device, or a top-level special/dedup/data vdev (e.g. `mirror-1`, as shown in the vdev tree), via `zpool remove`. zpool itself rejects removals that aren't legal for the given vdev — e.g. a special vdev on a pool with raidz data vdevs. Returns task steps (runs in-process, no playbook).
 
 ---
 
