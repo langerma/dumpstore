@@ -76,6 +76,10 @@ The session cookie is `SameSite=Strict`, but that protects only that cookie. Beh
 
 `PUT /api/v1/datasets/{name}/owner` and the ACL entry routes run `chown`/`setfacl` as root on a dataset's mountpoint. They refuse (`409`) when the dataset isn't mounted, or when the mountpoint path is a symlink or not a directory: an unmounted dataset's mountpoint is a path in the parent dataset, and a local user who owns that parent could replace it with a symlink to any file (#220).
 
+## Moving home directories
+
+`PUT /api/v1/users/{name}` with `move_home` copies the old home into the new one and deletes the old one as root, with the old path taken from `/etc/passwd`. Before anything changes, the playbook refuses old homes that are `/` or top-level, symlinks, mountpoints (ZFS datasets included), non-normalised paths, or that contain the new home. The copy and the removal run without a shell, and the removal doesn't follow symlinks inside the tree (#229).
+
 ## Rendered config values
 
 Every value written into the dumpstore-owned `smb.conf` is validated twice: per field in the API handler (`400`), and again for control characters and backslashes before the file is rendered, so a newline can't add parameters or sections such as `root preexec` (#217).

@@ -25,8 +25,53 @@
       when: action == 'disable'
       changed_when: true
 
+    # rc.d only starts, stops and restarts services enabled in rc.conf, and
+    # for a disabled one it prints "Cannot 'start' X. Set X_enable to YES …"
+    # — but exits 0, so the request reported success while nothing happened
+    # (#229). That message is treated as the failure it is; it already says
+    # what to do. (No onestart: for samba_server it also force-starts
+    # winbindd, see smb_apply.yml. No `service X enabled` pre-check either:
+    # samba_server also counts as enabled through smbd_enable/nmbd_enable.)
     - name: "{{ action | capitalize }} {{ service_name }}"
       ansible.builtin.command:
         argv: ["service", "{{ service_name }}", "{{ action }}"]
-      when: action in ['start', 'stop', 'restart']
+      register: svc_result
       changed_when: true
+      failed_when: false
+      when: action in ['start', 'restart']
+
+    # A separate fail task, so the op-log shows rc.d's own words: with
+    # failed_when, ansible-core reports only "failed_when evaluated to True".
+    - name: "Check {{ service_name }} {{ action }} succeeded"
+      ansible.builtin.fail:
+        msg: "{{ (svc_result.stdout ~ '\n' ~ svc_result.stderr) | trim }}"
+      when:
+        - action in ['start', 'restart']
+        - svc_result.rc != 0 or "Cannot '" in (svc_result.stdout ~ svc_result.stderr)
+
+    # Stopping works for a disabled service too, via onestop. onestop exits 1
+    # when any daemon of the service isn't running — always for Samba, whose
+    # winbindd never runs here, and for a service that is already stopped,
+    # where systemctl stop succeeds. So only lines other than "… not
+    # running?" and rc.d's progress output count as a failure. (Not
+    # onestatus first: for samba_server it reports a running Samba as
+    # stopped.)
+    - name: "Stop {{ service_name }}"
+      ansible.builtin.command:
+        argv: ["service", "{{ service_name }}", "onestop"]
+      register: svc_stop
+      changed_when: true
+      failed_when: false
+      when: action == 'stop'
+
+    - name: "Check {{ service_name }} stopped"
+      ansible.builtin.fail:
+        msg: "{{ (svc_stop.stdout ~ '\n' ~ svc_stop.stderr) | trim }}"
+      when:
+        - action == 'stop'
+        - svc_stop.rc != 0
+        - >-
+          (svc_stop.stdout_lines + svc_stop.stderr_lines)
+          | reject('search', 'not running\\?')
+          | reject('search', '^(Stopping|Waiting for PIDS)')
+          | select | list | length > 0

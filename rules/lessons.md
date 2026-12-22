@@ -127,3 +127,12 @@ A quick `grep -n '<id>' static/index.html` and `grep -n 'function <cb>' static/a
 **Mistake:** #283's `make fmt-check` listed files with `git ls-files '*.go'`, which skips untracked files. A new, not yet committed `prune_test.go` (#224) was therefore never format-checked by the local `make ci`, which passed; after the commit, CI's `build-and-test` failed on it within seconds.
 
 **Rule:** any gate that enumerates files must include untracked ones (`git ls-files --cached --others --exclude-standard`), because `make ci` is run *before* the commit by design. When a CI check fails that passed locally, first ask what CI saw that the local run didn't — here, a file's tracked state; in lesson 10, the Go version (`GOTOOLCHAIN=go<go.mod version> make ci-go` reproduces CI's toolchain).
+
+## 13. Long-lived dev VMs carry state CI's fresh VMs don't have
+
+**Mistake:** #229's FreeBSD service check passed both local VM suites, then failed CI's fresh FreeBSD VM. The local VM had `samba_server_enable=YES` in rc.conf, left over from earlier `TestServices` runs; CI's VM doesn't until that test enables it. On top of that, rc.d prints "Cannot 'start' X" yet **exits 0** for a disabled service, and `service samba_server onestatus` exits 1 while Samba runs — so status-based assumptions held locally and nowhere else.
+
+**Rule:**
+1. When a change depends on OS service state (rc.conf, enabled units, running daemons), reset the local VM to CI's starting state for that service before trusting a green run (here: `sysrc -x samba_server_enable`).
+2. On FreeBSD, don't trust rc.d's exit code or `onestatus`: check the output for "Cannot '…'", and use `pgrep` to ask whether a daemon runs.
+3. Surface a command's own message with a separate `fail` task: with `failed_when`, ansible-core reports only "failed_when evaluated to True".

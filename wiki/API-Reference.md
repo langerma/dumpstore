@@ -1252,6 +1252,8 @@ Control a service. Valid actions: `start`, `stop`, `restart`, `enable`, `disable
 
 Returns Ansible task steps. `409` if the service is not installed on this host.
 
+On FreeBSD, rc.d only starts and stops services enabled in `rc.conf` (#229). `stop` uses `onestop`, so it works for a disabled service and succeeds for one that isn't running, like `systemctl stop`. `start`/`restart` of a disabled service fail with rc.d's own "Cannot 'start' X. Set X_enable to YES…" — rc.d exits 0 there, so this used to be reported as a success while nothing started. Enable the service first; `onestart` is deliberately not used, since for `samba_server` it would also start winbindd.
+
 ---
 
 ## Users & Groups
@@ -1332,7 +1334,7 @@ Modify a user (`user_modify.yml`). `404` if the user doesn't exist, `403` for sy
 | `user_groups` | no | Comma-separated supplementary groups. **Replaces** the current set. Omitted = unchanged; an explicit empty string **clears all** supplementary groups |
 | `password` | no | New plaintext password; empty = unchanged |
 | `home` | no | New home directory; created as `0700` and owned by the user. Empty = unchanged |
-| `move_home` | no | With `home`: copy the old home's contents, dotfiles included, then delete the old directory |
+| `move_home` | no | With `home`: copy the old home's contents, dotfiles included, then delete the old directory. Refused (before anything changes) when the old home is `/` or a top-level directory, a symlink, a mountpoint (a ZFS dataset: rename it or change its mountpoint instead), not a normalised absolute path, or contains the new home (#229) |
 | `smb_sync` | no | With `password`: also update the Samba password (`smbpasswd -s`) |
 
 ```json
@@ -1572,7 +1574,7 @@ Initialise Samba for dumpstore. Safe to call again.
 
 1. Returns `422 "Samba not installed — run: <install command>"` if `smbd` is missing.
 2. `smb_init.yml`: copies an existing `smb.conf` to `smb.conf.pre-dumpstore` once (never overwritten). On Linux it ensures the `sambashare` group exists. It creates the usershares directory (`1770 root:sambashare` on Linux, `1755 root:wheel` on FreeBSD).
-3. `smb_apply.yml`: renders `smb.conf` from the template and carries over `workgroup` and `server string` from the existing file (defaults `WORKGROUP` / `Samba Server`). It creates the referenced directories, deploys the file (keeping a backup), reloads Samba (`smbd`+`nmbd`, or `samba_server` on FreeBSD), and renders the wsdd options file if wsdd is installed.
+3. `smb_apply.yml`: renders `smb.conf` from the template and carries over `workgroup` and `server string` from the existing file (defaults `WORKGROUP` / `Samba Server`). It checks the rendered file with `testparm -s` first, so a config Samba can't load never reaches `smb.conf`, then creates the referenced directories, deploys the file (keeping a backup), and reloads Samba (`smbd`+`nmbd`, or `samba_server` on FreeBSD), and renders the wsdd options file if wsdd is installed. If Samba won't reload or start with the new file, the previous one is restored and Samba reloaded with it (#229).
 
 ```json
 { "initialized": true, "tasks": [ … ] }

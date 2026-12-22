@@ -13,6 +13,7 @@ type sysUser struct {
 	Username string `json:"username"`
 	UID      int    `json:"uid"`
 	Shell    string `json:"shell"`
+	Home     string `json:"home"`
 }
 
 type sysGroup struct {
@@ -231,4 +232,63 @@ func TestGroupLifecycle(t *testing.T) {
 	apiStatus(t, http.StatusBadRequest, "POST", "/api/v1/groups", map[string]string{"groupname": "bad name"})
 	apiStatus(t, http.StatusForbidden, "DELETE", "/api/v1/groups/daemon", nil)
 	apiStatus(t, http.StatusNotFound, "DELETE", v1("/groups/%s", renamed), nil)
+}
+
+// TestMoveHome covers #229: moving a home copies the old directory into the
+// new one and deletes the old one as root, with the old path read from
+// /etc/passwd. That is refused — before anything changes — when the new
+// home lies inside the old one or the old home is a mountpoint (here a ZFS
+// dataset); a plain move still works.
+func TestMoveHome(t *testing.T) {
+	const name = "itest-mover"
+	createUser(t, name)
+	u, ok := userByName(t, name)
+	if !ok || u.Home == "" {
+		t.Fatalf("user %s has no home: %+v", name, u)
+	}
+	old := u.Home
+	moved := old + "-moved"
+	t.Cleanup(func() { vmExec(t, "rm -rf "+moved+"; true") })
+	vmExec(t, "mkdir -p "+old+" && echo keep > "+old+"/.marker && chown -R "+name+" "+old)
+	setHome := func(p string) { vmExec(t, "usermod -d "+p+" "+name+" 2>/dev/null || pw usermod "+name+" -d "+p) }
+	move := func(to string) (int, []byte) {
+		return api(t, "PUT", v1("/users/%s", name), map[string]any{"home": to, "move_home": true})
+	}
+
+	// The new home inside the old one: deleting the old would delete the copy.
+	if code, b := move(old + "/sub"); code != http.StatusInternalServerError || !strings.Contains(string(b), "Refusing to move") {
+		t.Fatalf("move into a subdirectory: %d %s", code, truncate(b, 500))
+	}
+	if u, _ := userByName(t, name); u.Home != old {
+		t.Fatalf("passwd home changed to %q although the move was refused", u.Home)
+	}
+	if out := strings.TrimSpace(vmExec(t, "cat "+old+"/.marker")); out != "keep" {
+		t.Fatalf("old home damaged: %q", out)
+	}
+
+	// The old home is a dataset mountpoint: refuse, leave the dataset alone.
+	ds := testPool + "/itest-movehome"
+	mp := createDataset(t, ds)
+	vmExec(t, "echo dataset > "+mp+"/.marker")
+	setHome(mp)
+	if code, b := move(mp + "-moved"); code != http.StatusInternalServerError || !strings.Contains(string(b), "Refusing to move") {
+		t.Fatalf("move of a mountpoint: %d %s", code, truncate(b, 500))
+	}
+	if out := strings.TrimSpace(vmExec(t, "cat "+mp+"/.marker")); out != "dataset" {
+		t.Fatalf("dataset contents damaged: %q", out)
+	}
+	vmExec(t, "rm -rf "+mp+"-moved; true")
+
+	// A plain move: contents (dotfiles included) arrive, the old dir is gone.
+	setHome(old)
+	assertTasks(t, apiOK(t, "PUT", v1("/users/%s", name), map[string]any{"home": moved, "move_home": true}))
+	if out := strings.TrimSpace(vmExec(t, "cat "+moved+"/.marker")); out != "keep" {
+		t.Fatalf("moved home missing its files: %q", out)
+	}
+	if _, err := vmExecErr("test -e " + old); err == nil {
+		t.Fatalf("old home %s still exists after the move", old)
+	}
+	if u, _ := userByName(t, name); u.Home != moved {
+		t.Fatalf("passwd home = %q, want %q", u.Home, moved)
+	}
 }

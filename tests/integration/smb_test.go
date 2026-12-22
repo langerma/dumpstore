@@ -199,13 +199,17 @@ func TestSMBWriteWhileStopped(t *testing.T) {
 	stop := "systemctl stop smbd nmbd"
 	running := "systemctl is-active --quiet smbd"
 	if _, err := vmExecErr("command -v systemctl"); err != nil {
-		stop = "service samba_server stop || service samba_server onestop"
-		running = "service samba_server status"
+		// onestop works whether or not samba_server is enabled in rc.conf
+		// (a plain stop of a disabled one prints "Cannot 'stop'" and exits
+		// 0), and exits 1 for the never-running winbindd. status/onestatus
+		// can't tell either: pgrep can (#229).
+		stop = "service samba_server onestop >/dev/null 2>&1; true"
+		running = "pgrep -x smbd >/dev/null"
 	}
 	// Leave Samba running for whatever runs next, whatever happens here.
 	t.Cleanup(func() {
 		if _, err := vmExecErr(running); err != nil {
-			_, _ = vmExecErr("systemctl start smbd nmbd 2>/dev/null || service samba_server start || service samba_server onestart")
+			_, _ = vmExecErr("systemctl start smbd nmbd 2>/dev/null || { service samba_server start 2>&1 | grep -q Cannot && service samba_server onestart; }; true")
 		}
 	})
 
@@ -261,4 +265,48 @@ func ensureSMBInit(t *testing.T) bool {
 	})
 	assertTasks(t, apiOK(t, "POST", "/api/v1/smb/init", nil))
 	return true
+}
+
+// TestSMBApplyValidatesAndRollsBack covers #229 by running the installed
+// smb_apply.yml directly, entirely on temp files: the VM's smb.conf and
+// Samba are never touched. A rendered file testparm can't load is refused
+// before anything is copied, and when (re)loading Samba fails after the
+// copy, the previous file is put back.
+func TestSMBApplyValidatesAndRollsBack(t *testing.T) {
+	skipUnlessVMTool(t, "testparm")
+	const dir = "/tmp/itest-smbapply"
+	t.Cleanup(func() { vmExec(t, "rm -rf "+dir) })
+	manager := "systemd"
+	if out, _ := vmExecErr("uname -s"); strings.TrimSpace(out) == "FreeBSD" {
+		manager = "rc"
+	}
+	const orig = "[global]\n  workgroup = ORIGINAL\n"
+	vmExec(t, "rm -rf "+dir+" && mkdir -p "+dir+" && printf '"+orig+"' > "+dir+"/smb.conf"+
+		" && printf '[global]\\n  workgroup = NEW\\n' > "+dir+"/good.conf"+
+		" && printf '[global]\\n  workgroup = X\\n[broken\\n' > "+dir+"/bad.conf")
+	apply := func(src, service string) (string, error) {
+		vars := `{"src":"` + dir + "/" + src + `","smb_conf":"` + dir + `/smb.conf","dirs":"[]",` +
+			`"samba_services":"[\"` + service + `\"]","service_manager":"` + manager + `"}`
+		return vmExecErr("printf '%s' '" + vars + "' > " + dir + "/vars.json && " +
+			"ansible-playbook -i /usr/local/lib/dumpstore/playbooks/inventory/localhost " +
+			"/usr/local/lib/dumpstore/playbooks/smb_apply.yml -e @" + dir + "/vars.json 2>&1")
+	}
+	unchanged := func(what string) {
+		t.Helper()
+		if out := vmExec(t, "cat "+dir+"/smb.conf"); !strings.Contains(out, "ORIGINAL") || strings.Contains(out, "NEW") {
+			t.Fatalf("%s: smb.conf = %q, want the original", what, out)
+		}
+	}
+
+	out, err := apply("bad.conf", "itest-nosuchsvc")
+	if err == nil || !strings.Contains(out, "Validate rendered smb.conf") {
+		t.Fatalf("malformed config was not refused by testparm: err=%v\n%s", err, truncate([]byte(out), 1500))
+	}
+	unchanged("after a malformed config")
+
+	out, err = apply("good.conf", "itest-nosuchsvc")
+	if err == nil || !strings.Contains(out, "rolled back") {
+		t.Fatalf("failed start was not rolled back: err=%v\n%s", err, truncate([]byte(out), 1500))
+	}
+	unchanged("after a failed start")
 }
