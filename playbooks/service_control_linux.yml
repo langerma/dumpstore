@@ -13,6 +13,36 @@
           - action in ['start', 'stop', 'restart', 'enable', 'disable']
         fail_msg: "service_name and a valid action are required"
 
+    # Enabling a unit with an Alias= (smbd: smb.service) recreates the alias
+    # symlink. On Ubuntu 24.04 (systemd 255), when systemd has run since the
+    # package was installed, it then loses track of the running daemon: smbd
+    # shows "inactive (dead)" while it runs, every later restart times out
+    # ("already running"), and killing the orphan made PID 1 abort (#306).
+    # Stopping the unit for the enable avoids it (verified on a freshly
+    # provisioned VM), so a running, aliased unit that isn't enabled yet is
+    # stopped, enabled and started again: a short, deliberate restart.
+    - name: Look up {{ service_name }} before enabling it
+      ansible.builtin.command:
+        argv: [systemctl, show, -p, ActiveState, -p, UnitFileState, "{{ service_name }}"]
+      register: _unit_state
+      changed_when: false
+      when: action == 'enable'
+
+    - name: Read the unit file of {{ service_name }}
+      ansible.builtin.command:
+        argv: [systemctl, cat, "{{ service_name }}"]
+      register: _unit_file
+      changed_when: false
+      when: action == 'enable'
+
+    - name: Decide whether {{ service_name }} must be stopped for the enable
+      ansible.builtin.set_fact:
+        _restart_around_enable: >-
+          {{ 'ActiveState=active' in _unit_state.stdout_lines
+             and 'UnitFileState=enabled' not in _unit_state.stdout_lines
+             and (_unit_file.stdout_lines | select('match', '^\s*Alias\s*=') | list | length) > 0 }}
+      when: action == 'enable'
+
     - name: "{{ action | capitalize }} {{ service_name }}"
       ansible.builtin.systemd:
         name: "{{ service_name }}"
@@ -23,3 +53,22 @@
         enabled: >-
           {{ true if action == 'enable' else
              (false if action == 'disable' else omit) }}
+      when: not (_restart_around_enable | default(false) | bool)
+
+    - name: Enable {{ service_name }} with a restart (its alias is re-created, #306)
+      when: _restart_around_enable | default(false) | bool
+      block:
+        - name: Stop {{ service_name }} while its alias is re-created
+          ansible.builtin.systemd:
+            name: "{{ service_name }}"
+            state: stopped
+
+        - name: Enable {{ service_name }}
+          ansible.builtin.systemd:
+            name: "{{ service_name }}"
+            enabled: true
+      always:
+        - name: Start {{ service_name }} again
+          ansible.builtin.systemd:
+            name: "{{ service_name }}"
+            state: started

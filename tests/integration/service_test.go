@@ -15,33 +15,27 @@ type service struct {
 	State   string `json:"state"`
 }
 
-// TestServices drives the service-control endpoint: disable, enable and
-// restart on one service, then a Samba restart. Disable runs first so
-// enable has something to change: Ubuntu's package already enables smbd,
-// so an enable-only test passed without doing anything (#235). Disable
-// doesn't stop the daemon on either OS, and the original enablement is
-// restored afterwards.
+// TestServices drives the service-control endpoint on Samba: disable,
+// enable and restart, then the original enablement is restored. Disable
+// runs first so enable has something to change: Ubuntu's package already
+// enables smbd, so an enable-only test passed without doing anything
+// (#235). Disable doesn't stop the daemon on either OS.
 //
-// The toggled service is samba on FreeBSD but wsdd on Linux: on Ubuntu,
-// disable + enable of smbd makes systemd lose track of the running daemon
-// (its smb.service alias is removed and recreated), and every later restart
-// times out — #306. Switch Linux back to samba once that is fixed. stop is
-// not exercised: it would leave the shared VM without a daemon for the rest
-// of the suite.
+// After the enable, the service manager must still track the running
+// smbd and a restart must work. On Ubuntu a plain enable broke both when
+// systemd had run since samba was installed — every fresh CI VM (#306) —
+// so the playbook stops smbd for the enable. stop is not exercised: it
+// would leave the shared VM without a daemon for the rest of the suite.
 func TestServices(t *testing.T) {
 	skipUnlessVMTool(t, "smbd")
 	get := func(name string) service { return getService(t, name) }
-	toggled := "samba"
-	if out, _ := vmExecErr("uname -s"); strings.TrimSpace(out) != "FreeBSD" {
-		toggled = "wsdd" // see #306
-		skipUnlessVMTool(t, "wsdd")
-		if s := get("wsdd"); !s.Active {
-			t.Fatalf("wsdd not running before the test: %+v", s)
-		}
-	}
+	const toggled = "samba"
 
-	if !get(toggled).Enabled {
-		t.Cleanup(func() { _, _ = api(t, "POST", v1("/services/%s/disable", toggled), nil) })
+	// Start from a running Samba. A fresh FreeBSD VM has it installed but
+	// neither enabled nor running, and rc.d only starts enabled services.
+	ensureServiceEnabled(t, toggled)
+	if !get(toggled).Active {
+		assertTasks(t, apiOK(t, "POST", v1("/services/%s/start", toggled), nil))
 	}
 	assertTasks(t, apiOK(t, "POST", v1("/services/%s/disable", toggled), nil))
 	if s := get(toggled); s.Enabled || !s.Active {
@@ -54,11 +48,12 @@ func TestServices(t *testing.T) {
 	if s := get(toggled); !s.Enabled {
 		t.Fatalf("%s after enable: %+v, want enabled", toggled, s)
 	}
-	for _, name := range []string{toggled, "samba"} {
-		assertTasks(t, apiOK(t, "POST", v1("/services/%s/restart", name), nil))
-		if s := get(name); !s.Active || s.State != "active" {
-			t.Fatalf("%s after restart: %+v, want active", name, s)
-		}
+	if s := get(toggled); !s.Active {
+		t.Fatalf("%s after enable: %+v, want still running and tracked by the service manager", toggled, s)
+	}
+	assertTasks(t, apiOK(t, "POST", v1("/services/%s/restart", toggled), nil))
+	if s := get(toggled); !s.Active || s.State != "active" {
+		t.Fatalf("%s after restart: %+v, want active", toggled, s)
 	}
 
 	apiStatus(t, http.StatusNotFound, "POST", "/api/v1/services/itest-nope/restart", nil)

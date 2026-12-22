@@ -43,7 +43,7 @@ If you run a Helios64, an old server, or any ZFS box where you care about what i
 - SMB usershares, Samba users, `[homes]`, and Time Machine shares — dumpstore owns `smb.conf`, after a one-time *Initialize Samba* that backs up the original to `smb.conf.pre-dumpstore`; every write is checked with `testparm` first and rolled back if Samba won't reload with it
 - Windows network discovery via wsdd, kept in sync with Samba's workgroup
 - iSCSI targets for zvols (`targetcli`/LIO on Linux, `ctld` on FreeBSD — dumpstore owns `/etc/ctl.conf`) with CHAP and initiator ACLs; a failed Linux create is rolled back, so no half-built target is left behind
-- Start, stop, enable, and disable Samba, NFS, iSCSI, and wsdd from the Services tab
+- Start, stop, enable, and disable Samba, NFS, iSCSI, and wsdd from the Services tab (on FreeBSD the running state comes from the daemon process, not rc.d's exit code)
 - Datasets still referenced by a share, iSCSI target, or replication task can't be destroyed, renamed, or re-mounted — the UI lists what blocks it
 
 **Users & permissions**
