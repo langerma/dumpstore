@@ -4,6 +4,28 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [v0.4.0] — 2026-12-22
+
+The result of the 2026-11 audit (#218–#285) plus special and dedup vdevs (#180). Read **Changed (breaking)** before upgrading: API clients must send JSON with its content type, credential changes need the current password, and scrub schedules have to be set again.
+
+### Changed (breaking)
+
+- **Writes must be same-origin and JSON** (#219). `SameSite=Strict` only protected dumpstore's own session cookie. Behind `trusted_proxies`, the browser also attaches the proxy's credentials (HTTP Basic, an SSO cookie) to cross-site requests, so any page the admin visited could drive the root-running API.
+  - Browser `POST`/`PUT`/`PATCH`/`DELETE` requests, the login form included, get `403` unless `Sec-Fetch-Site` says same-origin; for older browsers, `Origin` must match `Host`. Requests with neither header (curl, scripts) and safe methods pass.
+  - A request body not sent as `application/json` gets `415`. **Scripts must send `Content-Type: application/json`** with every body. An empty optional body needs no content type.
+- **Credential changes need the current password and end all sessions** (#270, #271, #220).
+  - `PUT /api/v1/auth/username` requires `current_password` (`401` when missing or wrong): a session alone could rename the admin and lock everyone out.
+  - A password change ends every session, the caller's included, so a stolen cookie doesn't survive the rotation. The UI sends you to `/login`.
+  - The login page no longer pre-fills the username. Login compares the username in constant time and always verifies a password, so a wrong username no longer answers faster.
+- **Scrub schedules run on dumpstore's own scheduler** (#223). The old schedule had no effect on Debian/Ubuntu: it wrote `ZFS_SCRUB_POOLS` into `/etc/default/zfs`, which the `zfsutils-linux` job never reads. On FreeBSD it patched the admin's `periodic.conf`.
+  - Per-pool cron schedules now live in the state dir (`scrub-schedules.json`) and run `zpool scrub` unless one is in progress, with last run, status and error kept. Times are the server's local time.
+  - The OS job is only detected, never written: `zfsutils-linux` (per `org.debian:periodic-scrub`) or `periodic(8)`. On Debian/Ubuntu a dumpstore schedule sets `org.debian:periodic-scrub=disable` on the pool so it isn't scrubbed twice; removing the schedule restores the previous value.
+  - **Upgrading:** schedules from earlier versions aren't carried over; set them again in the UI. Lines earlier versions wrote into `/etc/default/zfs` or `/etc/periodic.conf` are left in place; remove them by hand.
+- **Request bodies are capped at 1 MiB** (#280); larger ones get `413`.
+- **SDK type rename** (#180): the log-vdev request body `AddLogRequest` is now `ClassVdev`, shared by the log, special and dedup routes and by pool create.
+
 ### Added
 
 - **Special and dedup vdevs** (#180) — dumpstore can now build and maintain the allocation-class vdevs it could only display:
@@ -11,10 +33,25 @@ All notable changes to this project will be documented here.
   - **Expand…** adds special and dedup vdevs (`POST /api/v1/pools/{pool}/special` and `/dedup`, body `{devices, mirror}` like `/log`), behind type-to-confirm: they can't be removed again from pools with raidz data vdevs.
   - **Vdev tree**: special and dedup disks get Replace / Offline / Online like data disks, and their vdev (`mirror-N`) gets Remove. zpool decides what is legal; a refused layout or removal shows zpool's reason in the op-log, since dumpstore never passes `-f`.
   - **`special_small_blocks`** is editable in the dataset drawer. Its accepted values differ between OpenZFS versions, so `zfs set` validates it.
+- **`-state-dir` flag and a working `make dev`** (#279). `make dev` runs without root: config and state go to `.cache/dev/`, the first run prompts for a dev password, and the UI serves on `127.0.0.1:8090`. The dev `ansible-playbook` stub now reports each playbook's real task names in the ndjson format; `DEV_ANSIBLE=ignored|fail` simulates an ignored or failed step.
+
+### Security
+
+- **No static files through an encoded dot segment** (#269). The auth allowlist matched the decoded path while the mux routes on the escaped one, so `/metrics/..%2fapp.js` passed as `/metrics` and the file server served `static/` without a session. Any request whose path has a `.` or `..` segment now gets `400`, before the allowlist. Dots inside a segment (`tank/my.data`) still pass.
+- **Linux iSCSI CHAP secrets stay out of the process table** (#218) — creating a target with CHAP passed the secret as a `targetcli` argument (`set auth … password=<secret>`), readable by every local user via `ps` while the playbook ran. The credentials are now piped to `targetcli`'s stdin — ansible-core delivers module args and stdin over pipes, so no secret appears in any process's arguments — and the create playbook verifies the saved config afterwards, because stdin mode always exits 0: a silently failed `set auth` now fails the operation instead of leaving the target unauthenticated. CHAP usernames and secrets reject whitespace, which the line-based stdin protocol cannot carry (`400`). FreeBSD/ctld was unaffected — its secrets travel in the vars file and the owned `ctl.conf`.
+- **Secrets never reach the op-log** (#272). The CHAP stdin task, the `saveconfig.json` read-back and the password-hash task now run with `no_log`, so module args and output can't carry secrets into the op-log, SSE, the operations registry or journald. `TestSecretTasksHaveNoLog` fails on any playbook task that templates a password/secret/passphrase variable without `no_log`.
+- **Hardening** (#280):
+  - Every listener (HTTP, HTTPS, the `:80` redirect) has `ReadHeaderTimeout` 10 s and `IdleTimeout` 120 s against slowloris. There's no read/write timeout, which would cut the SSE stream.
+  - From `trusted_proxies` peers only, the login rate limit keys on the rightmost `X-Forwarded-For` hop that isn't itself a trusted proxy (IPv6 per /64), and the session cookie is `Secure` when `X-Forwarded-Proto` is `https`. Other peers' forwarding headers are ignored.
+  - The HTTP→HTTPS redirect keeps the `Host` only when the certificate covers it or it is the address the request arrived on; anything else is redirected to that local address.
+  - Repeated `?topics=` names on the SSE endpoint no longer leak a subscription channel for the process lifetime. `esc()` also escapes single quotes.
+  - `SECURITY.md` states what the public `/metrics` exposes and how to require auth for it.
+- **chown and ACL writes need a mounted dataset** (#220). They return `409` unless the dataset is mounted and its mountpoint is a plain directory: an unmounted dataset's mountpoint is a path in the parent dataset, whose owner could plant a symlink that root's `chown`/`setfacl` would follow.
+- **Home moves are guarded** (#229). Moving a user's home used a shell `cp -a … && rm -rf <old>`. It is now argv-based, and is refused before anything changes when the old home is `/` or top-level, a symlink, a mountpoint (ZFS datasets included), or contains the new home.
+- **`..` in device names is refused** (#235): `/dev/../etc/shadow` used to reach `zpool`.
 
 ### Fixed
 
-- **Linux iSCSI CHAP secrets stay out of the process table** (#218) — creating a target with CHAP passed the secret as a `targetcli` argument (`set auth … password=<secret>`), readable by every local user via `ps` while the playbook ran. The credentials are now piped to `targetcli`'s stdin — ansible-core delivers module args and stdin over pipes, so no secret appears in any process's arguments — and the create playbook verifies the saved config afterwards, because stdin mode always exits 0: a silently failed `set auth` now fails the operation instead of leaving the target unauthenticated. CHAP usernames and secrets reject whitespace, which the line-based stdin protocol cannot carry (`400`). FreeBSD/ctld was unaffected — its secrets travel in the vars file and the owned `ctl.conf`.
 - **Background jobs are terminated on shutdown** (#226) — on FreeBSD, `service dumpstore stop` only signalled the daemon itself, so a running `zfs send | zfs recv` or `zfs rewrite` was orphaned (reparented to init) and kept writing to the dataset after dumpstore had exited — while the next scheduled run could stack a second transfer into the same target. The jobs manager now owns the shutdown explicitly: `Manager.Shutdown` marks every running job `interrupted` (persisted immediately, so the record is correct even if the process is killed mid-sweep), SIGTERMs each job's process group, and SIGKILLs stragglers after a 5 s grace. New jobs dispatched after shutdown begins are refused instead of orphaned. Linux was already covered by systemd's `KillMode=control-group`; this makes the guarantee portable. Jobs that complete on their own during the grace window keep their terminal status.
 - **Replication run safety** (#222) — the replication runner and the job-cancel path it relies on are hardened against the failure modes found in the 2026-11 audit:
   - **No overlapping runs per task.** The runner keeps an in-flight claim from a run's first step until its job settles. A scheduled fire while the previous transfer is still running is skipped (logged), and a manual "Run now" answers `409 Conflict` instead of dispatching a second `zfs send | zfs recv -F` into the same target. The claim is dropped as soon as the job settles — before the run record is appended — so back-to-back runs never collide.
@@ -23,6 +60,38 @@ All notable changes to this project will be documented here.
   - **No hold leak when a job record disappears.** If a finished job is removed (`DELETE /jobs/{id}`) inside the runner's 2 s poll window, the hold is now released and the run recorded as failed, instead of leaving the snapshot held forever and the run unrecorded. A settled job at shutdown is finalized the same way.
   - **Local targets are validated against the source subtree.** A target equal to the source or inside its subtree (`tank` → `tank/backup`) is rejected with `400` on create and update — with `recursive: true` that pair replicated the backup into itself on every run.
   - **Job cancel no longer races completion.** `Cancel` delivers the signal before marking the job cancelled, and skips the mark when the job reached a terminal state in the meantime — a transfer that completed on its own keeps its `success` status (replication's pruning depends on it). The delayed SIGKILL escalation is cancelled when the job exits, so it can never fire at a reused PGID.
+- **Failed replication runs drop their snapshot; remote and zfs commands are bounded** (#275, #276).
+  - A run failing before or during the transfer kept its source snapshot, so a task failing on every fire piled up one snapshot per run, each pinning deleted data. Failed and cancelled runs now release and destroy it (`-r` for recursive tasks).
+  - SSH gets `ConnectTimeout=15` and keep-alives, and the runner's and auto-snapshot's own `zfs` commands are killed after 2 minutes. Before, a hung command blocked every later fire until a restart.
+- **Jobs** (#268, #274, #281):
+  - A pipeline job can be cancelled after `zfs send` has exited while `zfs recv` still runs. Before, the group lookup failed and the job couldn't be cancelled at all.
+  - Each job record is written through its own temp file and an atomic rename, so concurrent writers can't interleave invalid JSON. Stale temp files are removed at startup.
+  - A deleted job no longer comes back at the next start. A scheduled replication still running at shutdown is recorded as `interrupted`, and dumpstore waits for that record before exiting.
+- **Playbook results** (#273, #277, #282).
+  - ansible-playbook's exit code decides success: a tolerated failure (`ignore_errors`, a rescued block) no longer fails the operation (iSCSI create/delete reported failure after succeeding). Ignored failures show as a yellow "!" in the op-log.
+  - A line over 4 MB no longer stalls the run into a timeout. ansible-playbook runs in its own process group, so module children no longer outlive a reported timeout.
+- **iSCSI on Linux** (#230). A failed target create is rolled back, so neither the running config nor `saveconfig.json` keeps a half-built target. CHAP works both with allow-all and with explicit initiators (both were broken; now covered by real open-iscsi logins). Backstore names encode the zvol name injectively, so two zvols can no longer collide. Create returns `409` for an existing IQN or an already exported zvol, as on FreeBSD. The saved config is also read from `/etc/target` (Fedora/RHEL).
+- **Samba config is validated and rolled back** (#229). `testparm` checks the rendered `smb.conf` before it is installed. If Samba won't reload or start with the new file, the previous one is restored.
+- **FreeBSD service control** (#229, #306). Stop is a no-op for a stopped service, and starting a disabled service fails with rc.d's own message instead of reporting success. The running state comes from the daemon process (`smbd`, `nfsd`, `ctld`) instead of rc.d's status exit code, which showed a stopped Samba as running.
+- **Re-enabling Samba on Linux keeps smbd tracked** (#306). Disable followed by enable left smbd running but "inactive (dead)" to systemd, so later restarts timed out. A running unit with an `Alias=` is now enabled via stop → enable → start.
+- **`dumpstore.conf` is written whole, under one lock** (#227). Three playbooks and Go patched it key by key without a shared lock, so a password change racing a TLS change could lose one. ACME settings were kept in memory only, which broke renewal after a restart (part of #190). An explicit `unprotected_paths: []` is no longer replaced by the default.
+- **Auth config data race** (#270). Login and every request read the username and password hash without the lock the API took for writes.
+- **Auto-snapshot retention** (#224). Pruning goes through the tested selection, which never destroys a bucket for a keep count below 1. A bucket set to `true` (upstream's "on, default keep") is honoured instead of read as off. The properties are read in one `zfs get`, so a dataset vanishing mid-tick no longer fails the whole tick.
+- **User edits keep supplementary groups** (#267). Any shell-, password- or home-only edit removed the user from every supplementary group. Omitting `user_groups` now leaves them unchanged; `""` still clears them.
+- **SMART and disk detection** (#236, #308). `ada10` no longer counts as a partition of `ada1`. FreeBSD GEOM labels resolve to their disks, and optical drives aren't listed. A disk without a health verdict shows unknown, not FAILED. RAID-controller members (`megaraid,N`) are read individually; every other disk is autodetected by smartctl again.
+- **Static files are revalidated** (#308). They are served with `Cache-Control: no-cache`, so the browser doesn't keep running old JavaScript after an upgrade.
+- **Smaller fixes found by new tests** (#235):
+  - `POST /datasets/{name}/rewrite` returns `409` when OpenZFS has no `zfs rewrite`, instead of starting a job that can only fail.
+  - The SSE endpoint subscribes before sending headers, so a client can't miss the next event.
+  - `passwd`/`group` lines with a non-numeric ID are skipped (they came out as UID 0).
+- **Frontend** (#278, #285).
+  - Refreshes after a write keep the last known state when the GET fails, instead of blanking Time Machine shares or flipping Samba to "not available".
+  - The drawer's Owner row shows owner:group instead of the mountpoint, logout always reaches `/login`, and OFFLINE/SUSPENDED pools get their health colours.
+- **Dialog controls styled consistently** (#180). Selects and inputs beside their label (Expand, Replace Device, user quotas, snapshot diff) were unstyled browser controls. Warning boxes no longer break a bold phrase onto its own line.
+
+### Changed
+
+- **CI** (#283). `make ci` starts with a gofmt gate pinned to the `go.mod` toolchain (`make fmt` applies it). Missing VM scratch disks or tools fail the VM suites instead of skipping silently. `internal/smart` has tests. Integration coverage was extended to the remaining write routes, without timing sleeps (#235).
 
 ## [v0.3.1] — 2026-12-12
 
