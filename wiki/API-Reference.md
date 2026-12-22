@@ -1224,11 +1224,13 @@ Create an iSCSI target for a ZFS volume.
 | `chap_password` | when chap | CHAP password; no `"`, `\`, or newlines |
 | `initiators` | no | Array of allowed initiator IQNs; empty = allow all |
 
-Returns Ansible task steps. FreeBSD: `409` before init, if the IQN already exists, or if the zvol is already exported; `400` if `/dev/zvol/<zvol>` does not exist. CHAP credentials are never returned by `GET /api/v1/iscsi/targets`.
+Returns Ansible task steps. `409` if the IQN already exists or the zvol is already exported, and on FreeBSD before init; `501` when neither `targetcli` nor `ctld` is installed. FreeBSD: `400` if `/dev/zvol/<zvol>` does not exist. CHAP credentials are never returned by `GET /api/v1/iscsi/targets`.
+
+Linux (targetcli): with CHAP and no initiators, every initiator may log in with the credentials (`generate_node_acls=1`); with initiators, each initiator ACL gets the credentials, since LIO applies TPG-level CHAP only to generated ACLs. The block backstore is named from the zvol with an injective encoding (`/` → `-`, `-` → `_-`, `_` → `__`; `tank/vms/win11` → `tank-vms-win11`). If any step fails, the target and backstore this request created are removed again and the config is re-saved, so a retry starts clean. The saved config is read from `/etc/rtslib-fb-target/saveconfig.json` (Debian/Ubuntu) or `/etc/target/saveconfig.json` (Fedora/RHEL).
 
 ### DELETE /api/v1/iscsi/targets/{iqn}
 
-Remove an iSCSI target and its backstore. The zvol is looked up from the target. Returns `{iqn, zvol, tasks}`; `404` if no target has that IQN. FreeBSD: `409` before init.
+Remove an iSCSI target and its backstore. The zvol, and on Linux the backstore, are looked up from the target's LUN; a backstore another target still maps is kept. Returns `{iqn, zvol, tasks}`; `404` if no target has that IQN; `501` without an iSCSI backend. FreeBSD: `409` before init.
 
 ---
 

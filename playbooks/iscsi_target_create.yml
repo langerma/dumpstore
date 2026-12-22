@@ -1,6 +1,8 @@
 ---
 # Required extra vars:
 #   zvol         - ZFS volume name (e.g. tank/vms/win11)
+#   backstore    - targetcli block backstore name (iscsi.BackstoreName(zvol),
+#                  an injective encoding of the zvol name, #230)
 #   iqn          - iSCSI Qualified Name (e.g. iqn.2024-01.io.dumpstore:tank-vms-win11)
 #   portal_ip    - portal listen IP (default: 0.0.0.0)
 #   portal_port  - portal listen port (default: 3260)
@@ -8,19 +10,35 @@
 #   chap_user    - CHAP username (required when auth_mode=chap)
 #   chap_password - CHAP password (required when auth_mode=chap)
 #   initiators   - comma-separated initiator IQNs, or "" for allow-all
+#
+# The target is built in the running config and saved at the end. If a step
+# fails, the rescue removes the target and backstore this run created and
+# saves again, so neither the running config nor saveconfig.json keeps a
+# half-built target and a retry starts clean (#230).
 - name: Create iSCSI target from ZFS volume (Linux/targetcli)
   hosts: localhost
   gather_facts: false
+  vars:
+    initiator_list: "{{ (initiators | default('')).split(',') | select('ne', '') | list }}"
+    tpg: "/iscsi/{{ iqn }}/tpg1"
+    # LIO applies TPG-level CHAP only to generated (allow-all) ACLs; an
+    # explicit ACL needs its own credentials, or no initiator can log in
+    # (verified against open-iscsi, #230).
+    chap_paths: >-
+      {{ [tpg] if initiator_list | length == 0
+         else initiator_list | map('regex_replace', '^', tpg ~ '/acls/') | list }}
   tasks:
     - name: Validate required vars
       ansible.builtin.assert:
         that:
           - zvol is defined and zvol != ""
+          - backstore is defined and backstore != ""
           - iqn is defined and iqn != ""
           - portal_ip is defined and portal_ip != ""
           - portal_port is defined and portal_port != ""
           - auth_mode is defined and auth_mode in ["none", "chap"]
           - zvol is not search('[;|&$`]')
+          - backstore is not search('[/;|&$`\s]')
           - iqn is not search('[;|&$`\s]')
         fail_msg: "Required vars missing or contain invalid characters"
 
@@ -37,153 +55,145 @@
       register: _zvol_stat
       failed_when: not _zvol_stat.stat.exists
 
-    - name: Derive backstore name from zvol path
-      ansible.builtin.set_fact:
-        backstore_name: "{{ zvol | replace('/', '-') }}"
-
-    - name: Create block backstore
+    # The handler refuses targets in saveconfig.json; these catch objects
+    # that only exist in the running config. They must not exist: the rescue
+    # below deletes the IQN and backstore, which is only safe if this run
+    # created them.
+    - name: Look up the IQN in the running config
       ansible.builtin.command:
-        argv:
-          - targetcli
-          - /backstores/block
-          - create
-          - "name={{ backstore_name }}"
-          - "dev=/dev/zvol/{{ zvol }}"
-      changed_when: true
+        argv: [targetcli, "/iscsi/{{ iqn }}", ls]
+      register: _iqn_ls
+      changed_when: false
+      failed_when: false
 
-    - name: Create iSCSI target
+    - name: Look up the backstore in the running config
       ansible.builtin.command:
-        argv:
-          - targetcli
-          - /iscsi
-          - create
-          - "{{ iqn }}"
-      changed_when: true
+        argv: [targetcli, "/backstores/block/{{ backstore }}", ls]
+      register: _backstore_ls
+      changed_when: false
+      failed_when: false
 
-    - name: Create LUN
-      ansible.builtin.command:
-        argv:
-          - targetcli
-          - "/iscsi/{{ iqn }}/tpg1/luns"
-          - create
-          - "/backstores/block/{{ backstore_name }}"
-      changed_when: true
+    - name: Refuse an IQN or backstore that already exists
+      ansible.builtin.fail:
+        msg: >-
+          {{ ('iSCSI target ' ~ iqn) if _iqn_ls.rc == 0 else ('backstore ' ~ backstore) }}
+          already exists in the running targetcli config but not in the saved
+          one; remove it with targetcli first
+      when: _iqn_ls.rc == 0 or _backstore_ls.rc == 0
 
-    - name: Delete default portal (if custom portal requested)
-      ansible.builtin.command:
-        argv:
-          - targetcli
-          - "/iscsi/{{ iqn }}/tpg1/portals"
-          - delete
-          - "0.0.0.0"
-          - "3260"
-      changed_when: true
-      when: portal_ip != "0.0.0.0" or portal_port != "3260"
-      ignore_errors: true
+    - name: Build the target
+      block:
+        - name: Create block backstore
+          ansible.builtin.command:
+            argv:
+              - targetcli
+              - /backstores/block
+              - create
+              - "name={{ backstore }}"
+              - "dev=/dev/zvol/{{ zvol }}"
+          changed_when: true
 
-    - name: Create custom portal
-      ansible.builtin.command:
-        argv:
-          - targetcli
-          - "/iscsi/{{ iqn }}/tpg1/portals"
-          - create
-          - "{{ portal_ip }}"
-          - "{{ portal_port }}"
-      changed_when: true
-      when: portal_ip != "0.0.0.0" or portal_port != "3260"
+        - name: Create iSCSI target
+          ansible.builtin.command:
+            argv: [targetcli, /iscsi, create, "{{ iqn }}"]
+          changed_when: true
 
-    - name: Set allow-all mode (no initiator ACLs, no auth)
-      ansible.builtin.command:
-        argv:
-          - targetcli
-          - "/iscsi/{{ iqn }}/tpg1/"
-          - set
-          - attribute
-          - "authentication=0"
-          - "generate_node_acls=1"
-          - "demo_mode_write_protect=0"
-      changed_when: true
-      when: (initiators is not defined or initiators == "") and auth_mode == "none"
+        - name: Create LUN
+          ansible.builtin.command:
+            argv: [targetcli, "{{ tpg }}/luns", create, "/backstores/block/{{ backstore }}"]
+          changed_when: true
 
-    - name: Set ACL mode (specific initiators)
-      ansible.builtin.command:
-        argv:
-          - targetcli
-          - "/iscsi/{{ iqn }}/tpg1/"
-          - set
-          - attribute
-          - "generate_node_acls=0"
-          - "demo_mode_write_protect=0"
-      changed_when: true
-      when: initiators is defined and initiators != ""
+        - name: Delete default portal (if custom portal requested)
+          ansible.builtin.command:
+            argv: [targetcli, "{{ tpg }}/portals", delete, "0.0.0.0", "3260"]
+          changed_when: true
+          when: portal_ip != "0.0.0.0" or portal_port != "3260"
+          failed_when: false
 
-    - name: Enable CHAP authentication
-      ansible.builtin.command:
-        argv:
-          - targetcli
-          - "/iscsi/{{ iqn }}/tpg1/"
-          - set
-          - attribute
-          - "authentication=1"
-      changed_when: true
-      when: auth_mode == "chap"
+        - name: Create custom portal
+          ansible.builtin.command:
+            argv: [targetcli, "{{ tpg }}/portals", create, "{{ portal_ip }}", "{{ portal_port }}"]
+          changed_when: true
+          when: portal_ip != "0.0.0.0" or portal_port != "3260"
 
-    # The secret is piped to targetcli's stdin, never passed as an argument
-    # (#218): process argv is world-readable, so `set auth password=…` in
-    # argv leaked it to every local user via `ps`. Ansible delivers module
-    # args (and this stdin content) over a pipe, so the only argv left is
-    # `targetcli` itself.
-    - name: Set CHAP credentials (via stdin)
-      ansible.builtin.command:
-        argv:
-          - targetcli
-        stdin: |
-          cd /iscsi/{{ iqn }}/tpg1/
-          set auth userid={{ chap_user }} password={{ chap_password }}
-        stdin_add_newline: false
-      # The task result (module args incl. stdin, stdout, error text) feeds the
-      # op-log, SSE, the operations registry and journald (#272).
-      no_log: true
-      changed_when: true
-      when: auth_mode == "chap"
+        # No initiators: every initiator gets a generated ACL (with CHAP, it
+        # must still authenticate). Initiators: only those ACLs may log in.
+        - name: Set access and authentication mode
+          ansible.builtin.command:
+            argv:
+              - targetcli
+              - "{{ tpg }}/"
+              - set
+              - attribute
+              - "authentication={{ 1 if auth_mode == 'chap' else 0 }}"
+              - "generate_node_acls={{ 1 if initiator_list | length == 0 else 0 }}"
+              - "demo_mode_write_protect=0"
+          changed_when: true
 
-    # targetcli's stdin mode always exits 0, even when a command inside fails,
-    # so the exit code cannot vouch for the credentials. Read the saved config
-    # back and assert the userid landed — the same file dumpstore's target
-    # listing reads, so a stale or missing entry would break listing anyway.
-    - name: Read back targetcli configuration
-      ansible.builtin.slurp:
-        src: /etc/rtslib-fb-target/saveconfig.json
-      register: _saveconfig
-      # saveconfig.json holds the CHAP secrets of every target (#272).
-      no_log: true
-      when: auth_mode == "chap"
+        - name: Add initiator ACLs
+          ansible.builtin.command:
+            argv: [targetcli, "{{ tpg }}/acls", create, "{{ item }}"]
+          loop: "{{ initiator_list }}"
+          changed_when: true
 
-    - name: Verify CHAP credentials were applied
-      ansible.builtin.assert:
-        that:
-          - _chap_tpg.chap_userid is defined
-          - _chap_tpg.chap_userid == chap_user
-        fail_msg: "targetcli exited 0 but the saved config has no matching CHAP userid"
-      vars:
-        _cfg: "{{ _saveconfig.content | b64decode | from_json }}"
-        _chap_tpg: "{{ ((_cfg.targets | selectattr('wwn', 'equalto', iqn) | list) + [{'tpgs': [{}]}])[0].tpgs[0] }}"
-      when: auth_mode == "chap"
+        # The secret is piped to targetcli's stdin, never passed as an
+        # argument (#218): process argv is world-readable, so `set auth
+        # password=…` in argv leaked it to every local user via `ps`. Ansible
+        # delivers module args (and this stdin content) over a pipe, so the
+        # only argv left is `targetcli` itself.
+        - name: Set CHAP credentials (via stdin)
+          ansible.builtin.command:
+            argv:
+              - targetcli
+            stdin: |
+              cd {{ item }}
+              set auth userid={{ chap_user }} password={{ chap_password }}
+            stdin_add_newline: false
+          loop: "{{ chap_paths }}"
+          # The task result (module args incl. stdin, stdout, error text)
+          # feeds the op-log, SSE, the operations registry and journald (#272).
+          no_log: true
+          changed_when: true
+          when: auth_mode == "chap"
 
-    - name: Add initiator ACLs
-      ansible.builtin.command:
-        argv:
-          - targetcli
-          - "/iscsi/{{ iqn }}/tpg1/acls"
-          - create
-          - "{{ item }}"
-      loop: "{{ initiators.split(',') | select('ne', '') | list }}"
-      changed_when: true
-      when: initiators is defined and initiators != ""
+        # targetcli's stdin mode always exits 0, even when a command inside
+        # fails, so read each userid back from the running config.
+        - name: Verify CHAP credentials were applied
+          ansible.builtin.command:
+            argv: [targetcli, "{{ item }}", get, auth, userid]
+          loop: "{{ chap_paths }}"
+          register: _chap_get
+          changed_when: false
+          failed_when: _chap_get.rc != 0 or (_chap_get.stdout | trim) != 'userid=' ~ chap_user
+          when: auth_mode == "chap"
 
-    - name: Save targetcli configuration
-      ansible.builtin.command:
-        argv:
-          - targetcli
-          - saveconfig
-      changed_when: true
+        - name: Save targetcli configuration
+          ansible.builtin.command:
+            argv: [targetcli, saveconfig]
+          changed_when: true
+
+      rescue:
+        - name: Remove the partly created target
+          ansible.builtin.command:
+            argv: [targetcli, /iscsi, delete, "{{ iqn }}"]
+          changed_when: true
+          failed_when: false
+
+        - name: Remove the partly created backstore
+          ansible.builtin.command:
+            argv: [targetcli, /backstores/block, delete, "{{ backstore }}"]
+          changed_when: true
+          failed_when: false
+
+        # The CHAP stdin session saves on exit, so the partial target may
+        # already be in saveconfig.json.
+        - name: Save the rolled-back configuration
+          ansible.builtin.command:
+            argv: [targetcli, saveconfig]
+          changed_when: true
+
+        - name: Report the failed create
+          ansible.builtin.fail:
+            msg: >-
+              iSCSI target rolled back: {{ ansible_failed_task.name }} failed
+              {{ '— ' ~ ansible_failed_result.msg if ansible_failed_result.msg is defined else '' }}

@@ -29,6 +29,10 @@ type Target struct {
 	// must not expose the secret.
 	CHAPUser   string `json:"-"`
 	CHAPSecret string `json:"-"`
+
+	// Backstore is the targetcli storage object the LUN maps (Linux only).
+	// Delete removes this one, not a name re-derived from the zvol (#230).
+	Backstore string `json:"-"`
 }
 
 // Backend returns "linux" if targetcli is in PATH, "freebsd" if ctld is, or "".
@@ -57,7 +61,37 @@ func ListTargets() ([]Target, error) {
 
 // ── Linux / targetcli ─────────────────────────────────────────────────────────
 
-const linuxSaveconfigPath = "/etc/rtslib-fb-target/saveconfig.json"
+// linuxSaveconfigPaths are where rtslib saves targetcli's config: Debian and
+// Ubuntu patch it to /etc/rtslib-fb-target, upstream (Fedora, RHEL) keeps
+// /etc/target (#230). Only one exists on a host.
+var linuxSaveconfigPaths = []string{
+	"/etc/rtslib-fb-target/saveconfig.json",
+	"/etc/target/saveconfig.json",
+}
+
+// BackstoreName is the targetcli block backstore name for zvol. targetcli
+// can't address names with '/' or with characters outside the ZFS name set
+// (configshell splits paths on them), so the encoding stays inside that set
+// and is prefix-free: '/' → '-', '-' → '_-', '_' → '__'. Distinct zvols get
+// distinct names (tank/a-b → tank-a_-b, tank/a/b → tank-a-b); the old
+// replace('/', '-') mapped both to tank-a-b (#230). Names without '-' or '_'
+// come out as before.
+func BackstoreName(zvol string) string {
+	var b strings.Builder
+	for _, r := range zvol {
+		switch r {
+		case '/':
+			b.WriteByte('-')
+		case '-':
+			b.WriteString("_-")
+		case '_':
+			b.WriteString("__")
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
 
 // linuxSaveconfig is the subset of targetcli's JSON saveconfig we need.
 type linuxSaveconfig struct {
@@ -91,14 +125,17 @@ type linuxSaveconfig struct {
 }
 
 func listLinuxTargets() ([]Target, error) {
-	data, err := os.ReadFile(linuxSaveconfigPath)
-	if err != nil {
+	for _, path := range linuxSaveconfigPaths {
+		data, err := os.ReadFile(path)
 		if os.IsNotExist(err) {
-			return []Target{}, nil
+			continue
 		}
-		return nil, fmt.Errorf("reading targetcli saveconfig: %w", err)
+		if err != nil {
+			return nil, fmt.Errorf("reading targetcli saveconfig: %w", err)
+		}
+		return parseLinuxSaveconfig(data)
 	}
-	return parseLinuxSaveconfig(data)
+	return []Target{}, nil
 }
 
 // parseLinuxSaveconfig extracts zvol-backed iSCSI targets from targetcli's
@@ -124,14 +161,14 @@ func parseLinuxSaveconfig(data []byte) ([]Target, error) {
 		}
 		for _, tpg := range t.TPGs {
 			// Resolve block device via first LUN whose backstore is a block device.
-			var zvolDev string
+			var zvolDev, backstore string
 			var lun int
 			for _, l := range tpg.LUNs {
 				// StorageObject path: "/backstores/block/tank-vm1"
 				parts := strings.Split(l.StorageObject, "/")
 				name := parts[len(parts)-1]
 				if dev, ok := backstoreByName[name]; ok {
-					zvolDev = dev
+					zvolDev, backstore = dev, name
 					lun = l.Index
 					break
 				}
@@ -169,6 +206,7 @@ func parseLinuxSaveconfig(data []byte) ([]Target, error) {
 				Portals:    portals,
 				AuthMode:   authMode,
 				Initiators: initiators,
+				Backstore:  backstore,
 			})
 		}
 	}
