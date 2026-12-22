@@ -58,7 +58,7 @@ func RegisterRoutes(reg *apispec.Registry, cfg *Config, store *SessionStore, rl 
 		Method: "POST", Path: "/auth/logout", Group: "auth", Name: "logout",
 		Summary: "Log out (clears the session) and redirect to /login",
 		Status:  http.StatusFound, Public: true,
-		Handler: handleLogout(store),
+		Handler: handleLogout(store, rl.trusted),
 	})
 	reg.Handle(apispec.Route{
 		Method: "GET", Path: "/api/v1/auth/whoami", Group: "auth", Name: "whoami",
@@ -121,7 +121,7 @@ func handleLogin(cfg *Config, store *SessionStore, rl *RateLimiter) http.Handler
 			HttpOnly: true,
 			SameSite: http.SameSiteStrictMode,
 			MaxAge:   int(cfg.SessionTTL.Seconds()),
-			Secure:   r.TLS != nil,
+			Secure:   rl.trusted.isHTTPS(r), // TLS here or at a trusted proxy (#280)
 		})
 		http.Redirect(w, r, "/", http.StatusFound)
 	}
@@ -143,7 +143,7 @@ func tooManyAttempts(w http.ResponseWriter, r *http.Request, retryAfter time.Dur
 }
 
 // handleLogout invalidates the session and clears the cookie.
-func handleLogout(store *SessionStore) http.HandlerFunc {
+func handleLogout(store *SessionStore, trusted trustedProxies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie(sessionCookieName); err == nil {
 			store.Delete(c.Value)
@@ -155,7 +155,7 @@ func handleLogout(store *SessionStore) http.HandlerFunc {
 			HttpOnly: true,
 			SameSite: http.SameSiteStrictMode,
 			MaxAge:   -1,
-			Secure:   r.TLS != nil,
+			Secure:   trusted.isHTTPS(r),
 		})
 		http.Redirect(w, r, "/login", http.StatusFound)
 	}

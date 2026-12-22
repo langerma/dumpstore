@@ -246,7 +246,7 @@ func (h *Handler) RegisterRoutes(reg *apispec.Registry) {
 	handle(reg, route("POST /api/v1/snapshots", "snapshots.create", "Create a snapshot", fails(http.StatusBadRequest, http.StatusNotFound), status(http.StatusCreated)), h.createSnapshot)
 	handle(reg, route("DELETE /api/v1/snapshots/{snap}", "snapshots.delete", "Destroy a snapshot", fails(http.StatusBadRequest, http.StatusNotFound)), h.deleteSnapshot)
 	handle(reg, route("POST /api/v1/snapshots/batch-delete", "snapshots.deleteBatch", "Destroy several snapshots", fails(http.StatusBadRequest)), h.deleteSnapshotBatch)
-	handle(reg, route("POST /api/v1/snapshots/{snap}/clone", "snapshots.clone", "Clone a snapshot into a new dataset", fails(http.StatusBadRequest), status(http.StatusCreated)), h.cloneSnapshot)
+	handle(reg, route("POST /api/v1/snapshots/{snap}/clone", "snapshots.clone", "Clone a snapshot into a new dataset", fails(http.StatusBadRequest, http.StatusNotFound), status(http.StatusCreated)), h.cloneSnapshot)
 	handle(reg, route("POST /api/v1/snapshots/{snap}/send", "snapshots.send", "Send a snapshot to another dataset (background job)", fails(http.StatusBadRequest, http.StatusNotFound), status(http.StatusAccepted)), h.sendSnapshot)
 	handle(reg, route("GET /api/v1/snapshots/{snap}/diff", "snapshots.diff", "Files changed between a snapshot and a later snapshot or the live filesystem", fails(http.StatusBadRequest, http.StatusNotFound)), h.getSnapshotDiff)
 

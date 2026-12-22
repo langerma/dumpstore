@@ -23,7 +23,7 @@ func TestConfigConcurrentAccess(t *testing.T) {
 	store := NewSessionStore(time.Hour)
 	session := store.Create()
 	m := NewMiddleware(cfg, store)
-	login := handleLogin(cfg, store, NewRateLimiter())
+	login := handleLogin(cfg, store, NewRateLimiter(nil))
 	authCfg := handleAuthConfig(cfg)
 
 	var wg sync.WaitGroup

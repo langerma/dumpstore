@@ -56,6 +56,14 @@ func (b *Broker) Subscribe(topic string) chan []byte {
 	return ch
 }
 
+// Subscribers returns how many subscribers topic has. Lets tests prove a
+// closed SSE stream leaves none behind (#280).
+func (b *Broker) Subscribers(topic string) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.subs[topic])
+}
+
 // Unsubscribe removes ch from topic's subscriber list and closes it. Calling
 // Unsubscribe with a channel not registered for the topic is a no-op.
 func (b *Broker) Unsubscribe(topic string, ch chan []byte) {

@@ -162,6 +162,9 @@ func TestSnapshotsAndDiff(t *testing.T) {
 		t.Fatalf("diff s1..s2 did not report second.txt as created: %s", truncate(diffBody, 2000))
 	}
 
+	// A snapshot that doesn't exist is a 404 like on the other snapshot
+	// routes, not a 500 from zfs (#280).
+	apiStatus(t, http.StatusNotFound, "POST", v1("/snapshots/%s/clone", name+"@itest-missing"), map[string]string{"target": clone})
 	apiOK(t, "POST", v1("/snapshots/%s/clone", name+"@s2"), map[string]string{"target": clone})
 	if _, ok := datasetByName(t, clone); !ok {
 		t.Fatalf("clone %s not in /api/v1/datasets", clone)
@@ -258,4 +261,11 @@ func TestSendReceiveJob(t *testing.T) {
 	if status, body := api(t, "DELETE", v1("/jobs/%s", jobID), nil); status != http.StatusNoContent {
 		t.Fatalf("DELETE job: got %d, body: %s", status, truncate(body, 500))
 	}
+}
+
+// TestRequestBodyLimit covers #280: a JSON body over 1 MiB is refused with
+// 413 before it is buffered, on a real write route.
+func TestRequestBodyLimit(t *testing.T) {
+	apiStatus(t, http.StatusRequestEntityTooLarge, "POST", "/api/v1/groups",
+		map[string]string{"groupname": strings.Repeat("g", 2<<20)})
 }

@@ -101,6 +101,10 @@ func bodyField(t reflect.Type) (reflect.StructField, bool) {
 	return reflect.StructField{}, false
 }
 
+// maxBodyBytes caps a JSON request body (#280). The largest legitimate
+// bodies (an SSH key, an ACL entry list, SMB share settings) are a few KiB.
+const maxBodyBytes = 1 << 20
+
 // typed adapts fn to http.Handler. Error bodies and log lines are exactly
 // those of writeError / writeAPIError, so converting a handler does not
 // change its responses. status is the success status (0 means 200); 204
@@ -109,8 +113,16 @@ func typed[Req, Resp any](fn func(context.Context, Req) (Resp, error), status in
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		var req Req
+		// Cap the body before decoding (#280): it is read fully into memory
+		// by a process running as root.
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 		if err := bindRequest(r, &req); err != nil {
-			writeError(ctx, w, http.StatusBadRequest, err, nil)
+			code := http.StatusBadRequest
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+				code = http.StatusRequestEntityTooLarge
+				err = fmt.Errorf("request body larger than %d bytes", maxBodyBytes)
+			}
+			writeError(ctx, w, code, err, nil)
 			return
 		}
 		resp, err := fn(ctx, req)

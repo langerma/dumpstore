@@ -4,7 +4,10 @@ export function esc(s) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    // Single quotes too (#280): no template uses a '-quoted attribute today,
+    // but the first one that does must not become an injection point.
+    .replace(/'/g, '&#39;');
 }
 
 // ── API helpers ───────────────────────────────────────────────────────────────

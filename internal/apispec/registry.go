@@ -417,6 +417,9 @@ func (reg *Registry) operation(g *generator, r Route) (Schema, error) {
 		responses["400"] = errRef
 		responses["409"] = errRef
 	}
+	if r.Request != nil {
+		responses["413"] = errRef // body over the adapter's size cap (#280)
+	}
 	for _, code := range r.Errors {
 		if code < 400 || code >= 500 {
 			return nil, fmt.Errorf("Errors lists %d; only 4xx statuses are documented explicitly", code)

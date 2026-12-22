@@ -168,8 +168,8 @@ If the config file is missing or has no `password_hash`, the service starts but 
 | `username` | `admin` | Login username |
 | `password_hash` | — | argon2id hash; set via `--set-password` (bcrypt hashes from before v0.1.13 are rejected — reset them) |
 | `session_ttl` | `24h` | How long a session cookie stays valid |
-| `trusted_proxies` | `[]` | CIDRs from which `X-Remote-User` header is trusted |
-| `unprotected_paths` | `["/metrics"]` | Paths that bypass auth (prefix match; requests with `.`/`..` segments, even percent-encoded, are refused) |
+| `trusted_proxies` | `[]` | CIDRs whose `X-Remote-User`, `X-Forwarded-For` (login rate limit per client) and `X-Forwarded-Proto` (`Secure` cookie) headers are trusted (#280) |
+| `unprotected_paths` | `["/metrics"]` | Paths that bypass auth (prefix match; requests with `.`/`..` segments, even percent-encoded, are refused). `/metrics` reveals the exact version via `dumpstore_build_info`; set `[]` to require auth (#280) |
 | `tls_enabled` | `false` | Set to `true` by every TLS action in the UI; informational only — HTTPS starts only with `--tls` (see [TLS / HTTPS](#tls--https)) |
 | `tls_cert_path` / `tls_key_path` | — | PEM certificate and key served with `--tls` |
 | `acme_enabled` / `acme_email` / `acme_domain` | — | Read at startup, but currently **not written** by *Let's Encrypt (ACME)* — the UI keeps them in memory only, so *Renew (ACME)* stops working after a restart |
@@ -200,6 +200,10 @@ Checked against dumpstore on Ubuntu 24.04 (`GET /api/v1/datasets/tank%2Fdata/pro
 location / {
     proxy_pass http://127.0.0.1:8080;   # no trailing slash, no path
     proxy_set_header X-Remote-User $remote_user;   # only with trusted_proxies set
+    # With trusted_proxies set: per-client login rate limit and a Secure
+    # session cookie when the proxy terminates TLS (#280).
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
 }
 ```
 
