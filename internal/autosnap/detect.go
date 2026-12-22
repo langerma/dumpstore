@@ -2,7 +2,6 @@ package autosnap
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -53,8 +52,9 @@ func detectLinux() Status {
 	} {
 		// `is-enabled` returns 0 for enabled (incl. static/alias), non-zero
 		// otherwise. We only care about explicitly enabled timers.
-		cmd := exec.Command("systemctl", "is-enabled", unit)
-		out, _ := cmd.Output()
+		// Bounded by cmdTimeout (#314); a disabled unit exits non-zero and
+		// returns no output, which is the same "not enabled" as before.
+		out, _ := execOut("systemctl", "is-enabled", unit)
 		if strings.TrimSpace(string(out)) == "enabled" {
 			s.OSDaemonActive = true
 			return s

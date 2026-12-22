@@ -70,7 +70,7 @@ func linuxUnitLoaded(u string) bool {
 
 // systemdProp returns the value of a single unit property, or "" on error.
 func systemdProp(unit, prop string) string {
-	out, err := exec.Command("systemctl", "show", "-p", prop, "--value", unit).Output()
+	out, err := output("systemctl", "show", "-p", prop, "--value", unit)
 	if err != nil {
 		return ""
 	}
@@ -145,7 +145,7 @@ func (svc managedServiceDef) status() ServiceStatus {
 // serviceStatusLinux queries systemd for the unit's active and enabled states.
 func serviceStatusLinux(unit string) (active, enabled bool, state string) {
 	state = "unknown"
-	if err := exec.Command("systemctl", "is-active", "--quiet", unit).Run(); err == nil {
+	if err := run("systemctl", "is-active", "--quiet", unit); err == nil {
 		active = true
 		state = "active"
 	} else {
@@ -154,14 +154,14 @@ func serviceStatusLinux(unit string) (active, enabled bool, state string) {
 			state = "inactive"
 		} else {
 			// Check whether it's explicitly failed.
-			if exec.Command("systemctl", "is-failed", "--quiet", unit).Run() == nil {
+			if run("systemctl", "is-failed", "--quiet", unit) == nil {
 				state = "failed"
 			} else {
 				state = "inactive"
 			}
 		}
 	}
-	if exec.Command("systemctl", "is-enabled", "--quiet", unit).Run() == nil {
+	if run("systemctl", "is-enabled", "--quiet", unit) == nil {
 		enabled = true
 	}
 	return
@@ -176,11 +176,11 @@ func serviceStatusLinux(unit string) (active, enabled bool, state string) {
 // name fall back to onestatus, which works whether or not they're enabled.
 func serviceStatusFreeBSD(unit, proc string) (active, enabled bool, state string) {
 	state = "unknown"
-	running := exec.Command("service", unit, "onestatus")
+	running := func() error { return run("service", unit, "onestatus") }
 	if proc != "" {
-		running = exec.Command("pgrep", "-x", proc)
+		running = func() error { return run("pgrep", "-x", proc) }
 	}
-	if running.Run() == nil {
+	if running() == nil {
 		active = true
 		state = "active"
 	} else {
@@ -188,7 +188,7 @@ func serviceStatusFreeBSD(unit, proc string) (active, enabled bool, state string
 	}
 	// sysrc -n <key> prints the value from rc.conf; "YES" means enabled.
 	key := strings.ReplaceAll(unit, "-", "_") + "_enable"
-	if out, err := exec.Command("sysrc", "-n", key).Output(); err == nil {
+	if out, err := output("sysrc", "-n", key); err == nil {
 		if strings.TrimSpace(string(out)) == "YES" {
 			enabled = true
 		}
