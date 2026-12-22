@@ -23,7 +23,8 @@ Conventions that apply to every operation:
 - **Paths** live under `/api/v1`. Dataset, snapshot and device names contain `/` and `@`: percent-encode them as one path segment (`/api/v1/datasets/tank%2Fdata/acl`). Reverse proxies must forward `%2F` undecoded, see [[Installation]].
 - **Writes** (`POST`, `PUT`, `PATCH`, `DELETE`) accept an optional `X-Operation-ID` header and return `tasks` (the op-log steps); see [Operations](#operations) below.
 - **Errors** share one body, `{"error": "…"}`, plus `tasks` for a failed write and `conflicts` for the reference guard's `409`.
-- **Request bodies** are JSON and capped at 1 MiB; a larger one gets `413` before it is read into memory (#280).
+- **Request bodies** are JSON and capped at 1 MiB; a larger one gets `413` before it is read into memory (#280). A body must be sent as `Content-Type: application/json`, anything else gets `415` (#219).
+- **Cross-origin writes:** a `POST`, `PUT`, `PATCH` or `DELETE` from a browser page on another origin (`Sec-Fetch-Site: cross-site` or `same-site`, or in older browsers an `Origin` that doesn't match `Host`) gets `403 {"error":"cross-origin request refused"}`, whatever credentials it carries (#219). Requests without those headers — curl, scripts, other non-browser clients — are unaffected.
 
 The sections below describe behaviour the schema can't express: validation rules, what runs on the host, side effects and SSE topics. Where they and the spec disagree, the spec is right; please report it.
 

@@ -64,6 +64,14 @@ Every playbook task that handles a secret runs with `no_log: true`. Otherwise An
 
 dumpstore runs as root but edits each user's `~/.ssh/authorized_keys`, which lives in a directory the user controls. These writes are done in Go, confined to the home directory, and the file is replaced atomically (temp file + rename), never written through an existing name. A `~/.ssh` or `authorized_keys` that is a symlink, a hard link, not a regular file or directory, or not owned by the user is refused (`409`), so a local user can't redirect a root write or read to another file (#215, #216).
 
+## Cross-site requests
+
+The session cookie is `SameSite=Strict`, but that protects only that cookie. Behind an authenticating proxy (`trusted_proxies`) the browser attaches the proxy's own credentials (HTTP Basic, an SSO cookie) to cross-site requests, and a sibling app on another port or subdomain is *same-site*, so even the Strict cookie goes along. So every state-changing request is also checked (#219):
+
+- Browser writes (`POST`, `PUT`, `PATCH`, `DELETE`, the login form included) are refused with `403` unless the browser marks them same-origin (`Sec-Fetch-Site`, sent by all browsers since 2023; older ones fall back to comparing `Origin` with `Host`). This is Go's `net/http.CrossOriginProtection`. Behind a reverse proxy it works unchanged: the browser computes `Sec-Fetch-Site` from the page and request URLs.
+- JSON bodies must be sent as `Content-Type: application/json` (`415` otherwise), which a cross-site page can't do without a CORS preflight that dumpstore never answers.
+- Non-browser clients (curl, scripts) send neither header and are unaffected.
+
 ## chown and ACL changes
 
 `PUT /api/v1/datasets/{name}/owner` and the ACL entry routes run `chown`/`setfacl` as root on a dataset's mountpoint. They refuse (`409`) when the dataset isn't mounted, or when the mountpoint path is a symlink or not a directory: an unmounted dataset's mountpoint is a path in the parent dataset, and a local user who owns that parent could replace it with a symlink to any file (#220).

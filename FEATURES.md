@@ -88,7 +88,6 @@
 
 | Bug                                                                                         | Priority | Issue                                                   | Notes                                                                                                   |
 |---------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
-| No CSRF protection beyond `SameSite=Strict` | Medium | [#219](https://github.com/langerma/dumpstore/issues/219) | No Origin or Content-Type check on writes |
 | Scrub schedules ineffective on Debian/Ubuntu, "all pools" after removal on FreeBSD | Medium | [#223](https://github.com/langerma/dumpstore/issues/223) | Also patches shared OS files (ownership violation) |
 | Autosnap retention untested, upstream `true` values ignored after takeover | Medium | [#224](https://github.com/langerma/dumpstore/issues/224) | Fragile property read |
 | `dumpstore.conf` patched by three playbooks plus Go without a lock | Medium | [#227](https://github.com/langerma/dumpstore/issues/227) | ACME settings not persisted |

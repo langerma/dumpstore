@@ -416,9 +416,13 @@ func (reg *Registry) operation(g *generator, r Route) (Schema, error) {
 	if r.isWrite() {
 		responses["400"] = errRef
 		responses["409"] = errRef
+		responses["403"] = errRef // cross-origin browser request (#219)
 	}
 	if r.Request != nil {
 		responses["413"] = errRef // body over the adapter's size cap (#280)
+		if orDefault(r.RequestType, JSON) == JSON {
+			responses["415"] = errRef // body not sent as application/json (#219)
+		}
 	}
 	for _, code := range r.Errors {
 		if code < 400 || code >= 500 {

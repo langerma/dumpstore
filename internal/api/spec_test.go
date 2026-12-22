@@ -141,7 +141,11 @@ func serveTyped[Req, Resp any](fn func(r Req) (Resp, error), pattern, method, ta
 	mux := http.NewServeMux()
 	mux.Handle(pattern, typed(func(_ context.Context, r Req) (Resp, error) { return fn(r) }, 0))
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(method, target, strings.NewReader(body)))
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json") // as every client sends it (#219)
+	}
+	mux.ServeHTTP(rec, req)
 	return rec
 }
 
