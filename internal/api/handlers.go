@@ -260,7 +260,7 @@ type Handler struct {
 	userMu     sync.Mutex // serialises user/group write ops to avoid /etc/group lock contention
 	smbMu      sync.Mutex // serialises smb.conf read-modify-write cycles
 	refMu      sync.Mutex // serialises dataset destroy/rename/re-mount against adding references to datasets (#183); taken before smbMu and iscsiMu
-	iscsiMu    sync.Mutex // serialises ctl.conf read-modify-write cycles (#186)
+	iscsiMu    sync.Mutex // serialises iSCSI writes: ctl.conf read-modify-write cycles (#186), targetcli changes and saveconfig (#230)
 	authCfg    *auth.Config
 	authStore  *auth.SessionStore
 	configPath string

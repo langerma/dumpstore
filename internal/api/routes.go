@@ -310,13 +310,13 @@ func (h *Handler) RegisterRoutes(reg *apispec.Registry) {
 	handle(reg, route("GET /api/v1/iscsi/targets", "iscsi.targets.list", "List iSCSI targets"), h.getISCSITargets)
 	handle(reg, route("POST /api/v1/iscsi/targets", "iscsi.targets.create", "Export a zvol as an iSCSI target",
 		fails(http.StatusBadRequest, http.StatusConflict),
-		describe("On FreeBSD, refused with 409 until POST /api/v1/iscsi/init has run, or when the IQN or zvol is already exported.")), h.createISCSITarget)
+		describe("409 when the IQN or zvol is already exported, and on FreeBSD until POST /api/v1/iscsi/init has run. 501 when no iSCSI backend is installed.")), h.createISCSITarget)
 	handle(reg, route("DELETE /api/v1/iscsi/targets/{iqn}", "iscsi.targets.delete", "Delete an iSCSI target",
 		fails(http.StatusBadRequest, http.StatusNotFound, http.StatusConflict),
-		describe("On FreeBSD, refused with 409 until POST /api/v1/iscsi/init has run; 404 when no target has this IQN.")), h.deleteISCSITarget)
+		describe("On FreeBSD, refused with 409 until POST /api/v1/iscsi/init has run; 404 when no target has this IQN; 501 when no iSCSI backend is installed.")), h.deleteISCSITarget)
 	handle(reg, route("GET /api/v1/iscsi/status", "iscsi.status", "iSCSI backend and initialisation state (ctld init gate on FreeBSD)"), h.getISCSIStatus)
 	handle(reg, route("POST /api/v1/iscsi/init", "iscsi.init", "Initialise ctld: back up and take over /etc/ctl.conf (FreeBSD)",
-		fails(http.StatusBadRequest)), h.initISCSI)
+		fails(http.StatusBadRequest), describe("400 on Linux (targetcli needs no initialisation); 501 when ctld is not installed.")), h.initISCSI)
 
 	// Services, TLS, auth
 	handle(reg, route("GET /api/v1/services", "services.list", "Status of managed services"), h.getServices)

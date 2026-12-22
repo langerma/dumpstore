@@ -33,6 +33,78 @@ func TestParseLinuxSaveconfig(t *testing.T) {
 	if got.AuthMode != "none" || len(got.Portals) != 1 || got.Portals[0] != "0.0.0.0:3260" {
 		t.Errorf("auth/portals = %q %v", got.AuthMode, got.Portals)
 	}
+	// Delete removes the backstore the LUN maps, not a re-derived name (#230).
+	if got.Backstore != "tank-itest-vol" {
+		t.Errorf("Backstore = %q, want tank-itest-vol", got.Backstore)
+	}
+}
+
+// TestBackstoreName covers #230: the encoding is injective (tank/a-b and
+// tank/a/b used to share tank-a-b), stays within the characters targetcli
+// can address, and leaves names without '-' or '_' as they were.
+func TestBackstoreName(t *testing.T) {
+	for zvol, want := range map[string]string{
+		"tank/vms/win11": "tank-vms-win11",
+		"tank/a-b":       "tank-a_-b",
+		"tank/a/b":       "tank-a-b",
+		"tank/a_b":       "tank-a__b",
+		"tank/a_-b":      "tank-a___-b",
+		"tank/a:b.c":     "tank-a:b.c",
+	} {
+		if got := BackstoreName(zvol); got != want {
+			t.Errorf("BackstoreName(%q) = %q, want %q", zvol, got, want)
+		}
+	}
+	// Exhaustive over short names from the hard characters: no two zvols
+	// may share a backstore.
+	seen := map[string]string{}
+	var walk func(prefix string, n int)
+	walk = func(prefix string, n int) {
+		if n == 0 {
+			return
+		}
+		for _, c := range []string{"a", "-", "_", "/"} {
+			z := prefix + c
+			name := BackstoreName(z)
+			if prev, ok := seen[name]; ok && prev != z {
+				t.Fatalf("%q and %q both map to %q", prev, z, name)
+			}
+			seen[name] = z
+			if strings.ContainsAny(name, "/ \t") {
+				t.Fatalf("BackstoreName(%q) = %q contains a separator", z, name)
+			}
+			walk(z, n-1)
+		}
+	}
+	walk("t", 7)
+}
+
+// TestListLinuxTargetsSaveconfigPaths covers #230: the saved config is at
+// /etc/rtslib-fb-target on Debian/Ubuntu and /etc/target on Fedora/RHEL;
+// whichever exists is read.
+func TestListLinuxTargetsSaveconfigPaths(t *testing.T) {
+	data, err := os.ReadFile("testdata/saveconfig.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	debian, upstream := dir+"/rtslib-fb-target/saveconfig.json", dir+"/target/saveconfig.json"
+	orig := linuxSaveconfigPaths
+	t.Cleanup(func() { linuxSaveconfigPaths = orig })
+	linuxSaveconfigPaths = []string{debian, upstream}
+
+	if got, err := listLinuxTargets(); err != nil || len(got) != 0 {
+		t.Fatalf("no saved config: got %v, %v; want none", got, err)
+	}
+	if err := os.MkdirAll(dir+"/target", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(upstream, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := listLinuxTargets(); err != nil || len(got) != 1 {
+		t.Fatalf("/etc/target only: got %v, %v; want the target", got, err)
+	}
 }
 
 func TestRenderSharesPortalGroups(t *testing.T) {

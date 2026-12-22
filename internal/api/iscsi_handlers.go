@@ -294,21 +294,7 @@ func (h *Handler) createISCSITarget(ctx context.Context, in struct {
 		})
 	}
 
-	out, err := h.runOp(ctx, "iscsi_target_create.yml", map[string]string{
-		"zvol":          req.Zvol,
-		"iqn":           req.IQN,
-		"portal_ip":     req.PortalIP,
-		"portal_port":   req.PortalPort,
-		"auth_mode":     req.AuthMode,
-		"chap_user":     req.CHAPUser,
-		"chap_password": req.CHAPPassword,
-		"initiators":    strings.Join(req.Initiators, ","),
-	})
-	auditLog(ctx, "iscsi.create", req.Zvol, err)
-	if err != nil {
-		return ISCSITargetResult{}, playbookError(err, out)
-	}
-	return ISCSITargetResult{Zvol: req.Zvol, IQN: req.IQN, Tasks: out.Steps()}, nil
+	return h.createLinuxTarget(ctx, req)
 }
 
 // deleteISCSITarget handles DELETE /api/v1/iscsi/targets/{iqn}
@@ -327,7 +313,54 @@ func (h *Handler) deleteISCSITarget(ctx context.Context, in deleteISCSIParams) (
 		return h.deleteCtldTarget(ctx, iqn)
 	}
 
-	// targetcli needs the zvol to remove its backstore; look it up by IQN.
+	return h.deleteLinuxTarget(ctx, iqn)
+}
+
+// createLinuxTarget exports req.Zvol through targetcli. The playbook refuses
+// an IQN or backstore that already exists in the running config and rolls
+// back what it created if a step fails (#230). Caller holds refMu.
+func (h *Handler) createLinuxTarget(ctx context.Context, req CreateISCSITargetRequest) (ISCSITargetResult, error) {
+	h.iscsiMu.Lock() // one targetcli writer, so saveconfig runs don't race (#230)
+	defer h.iscsiMu.Unlock()
+	targets, err := iscsi.ListTargets()
+	if err != nil {
+		return ISCSITargetResult{}, err
+	}
+	for _, e := range targets {
+		if strings.EqualFold(e.IQN, req.IQN) {
+			return ISCSITargetResult{}, errStatus(http.StatusConflict, fmt.Errorf("iSCSI target %s already exists", req.IQN))
+		}
+		if e.ZvolName == req.Zvol {
+			return ISCSITargetResult{}, errStatus(http.StatusConflict,
+				fmt.Errorf("zvol %s is already exported as %s", req.Zvol, e.IQN))
+		}
+	}
+
+	out, err := h.runOp(ctx, "iscsi_target_create.yml", map[string]string{
+		"zvol":          req.Zvol,
+		"backstore":     iscsi.BackstoreName(req.Zvol),
+		"iqn":           req.IQN,
+		"portal_ip":     req.PortalIP,
+		"portal_port":   req.PortalPort,
+		"auth_mode":     req.AuthMode,
+		"chap_user":     req.CHAPUser,
+		"chap_password": req.CHAPPassword,
+		"initiators":    strings.Join(req.Initiators, ","),
+	})
+	auditLog(ctx, "iscsi.create", req.Zvol, err)
+	if err != nil {
+		return ISCSITargetResult{}, playbookError(err, out)
+	}
+	return ISCSITargetResult{Zvol: req.Zvol, IQN: req.IQN, Tasks: out.Steps()}, nil
+}
+
+// deleteLinuxTarget removes the targetcli target iqn and the backstore its
+// LUN maps, read from the saved config rather than re-derived from the zvol
+// name (#230). A backstore another target still maps is kept: deleting it
+// would take that target's LUN with it.
+func (h *Handler) deleteLinuxTarget(ctx context.Context, iqn string) (ISCSITargetResult, error) {
+	h.iscsiMu.Lock()
+	defer h.iscsiMu.Unlock()
 	targets, err := iscsi.ListTargets()
 	if err != nil {
 		return ISCSITargetResult{}, err
@@ -336,14 +369,21 @@ func (h *Handler) deleteISCSITarget(ctx context.Context, in deleteISCSIParams) (
 	if i < 0 {
 		return ISCSITargetResult{}, errStatus(http.StatusNotFound, fmt.Errorf("no iSCSI target %s", iqn))
 	}
-	zvol := targets[i].ZvolName
+	t := targets[i]
+	backstore := t.Backstore
+	for j, o := range targets {
+		if j != i && o.Backstore == backstore {
+			backstore = ""
+			break
+		}
+	}
 
-	out, err := h.runOp(ctx, "iscsi_target_delete.yml", map[string]string{"iqn": iqn, "zvol": zvol})
-	auditLog(ctx, "iscsi.delete", zvol, err)
+	out, err := h.runOp(ctx, "iscsi_target_delete.yml", map[string]string{"iqn": t.IQN, "backstore": backstore})
+	auditLog(ctx, "iscsi.delete", t.ZvolName, err)
 	if err != nil {
 		return ISCSITargetResult{}, playbookError(err, out)
 	}
-	return ISCSITargetResult{IQN: iqn, Zvol: zvol, Tasks: out.Steps()}, nil
+	return ISCSITargetResult{IQN: iqn, Zvol: t.ZvolName, Tasks: out.Steps()}, nil
 }
 
 // createCtldTarget adds t to the dumpstore-owned ctl.conf and applies it.

@@ -190,12 +190,7 @@ func TestDatasetRefGuard(t *testing.T) {
 func iscsiFixture(t *testing.T, zvol, iqn string) (ctld bool) {
 	t.Helper()
 	if _, err := vmExecErr("command -v targetcli"); err == nil {
-		backstore := strings.ReplaceAll(zvol, "/", "-")
-		cleanup := func() {
-			_, _ = vmExecErr("targetcli /iscsi delete " + iqn + " >/dev/null 2>&1;" +
-				" targetcli /backstores/block delete " + backstore + " >/dev/null 2>&1;" +
-				" targetcli saveconfig >/dev/null 2>&1; true")
-		}
+		cleanup := func() { removeLIOTarget(iqn, zvol) }
 		cleanup()
 		t.Cleanup(cleanup)
 		return false

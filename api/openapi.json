@@ -5027,6 +5027,7 @@
     },
     "/api/v1/iscsi/init": {
       "post": {
+        "description": "400 on Linux (targetcli needs no initialisation); 501 when ctld is not installed.",
         "operationId": "iscsiInit",
         "parameters": [
           {
@@ -5146,7 +5147,7 @@
         "x-forge-method-name": "list"
       },
       "post": {
-        "description": "On FreeBSD, refused with 409 until POST /api/v1/iscsi/init has run, or when the IQN or zvol is already exported.",
+        "description": "409 when the IQN or zvol is already exported, and on FreeBSD until POST /api/v1/iscsi/init has run. 501 when no iSCSI backend is installed.",
         "operationId": "iscsiTargetsCreate",
         "parameters": [
           {
@@ -5216,7 +5217,7 @@
     },
     "/api/v1/iscsi/targets/{iqn}": {
       "delete": {
-        "description": "On FreeBSD, refused with 409 until POST /api/v1/iscsi/init has run; 404 when no target has this IQN.",
+        "description": "On FreeBSD, refused with 409 until POST /api/v1/iscsi/init has run; 404 when no target has this IQN; 501 when no iSCSI backend is installed.",
         "operationId": "iscsiTargetsDelete",
         "parameters": [
           {

@@ -96,6 +96,123 @@ PYEOF`)
 	if hasTarget(t, chapIQN, zvol) {
 		t.Fatalf("CHAP target %s still listed after delete", chapIQN)
 	}
+
+	testTargetcli(t, zvol)
+}
+
+// testTargetcli covers #230 on targetcli/LIO: conflicts, rollback of a
+// half-built target, real CHAP logins through open-iscsi, and backstore
+// names that used to collide.
+func testTargetcli(t *testing.T, zvol string) {
+	const iqn = "iqn.2026-12.local.dumpstore:itest-lio"
+	t.Cleanup(func() { removeLIOTarget(iqn, zvol) })
+
+	// Rollback: the custom portal step fails (sshd already listens on port
+	// 22) after the backstore, target and LUN exist. All of it must be gone
+	// afterwards, in the running config and the saved one, and a retry must
+	// succeed.
+	apiStatus(t, http.StatusInternalServerError, "POST", "/api/v1/iscsi/targets", map[string]any{
+		"zvol": zvol, "iqn": iqn, "auth_mode": "none", "portal_ip": "127.0.0.1", "portal_port": "22",
+	})
+	if hasTarget(t, iqn, zvol) {
+		t.Fatalf("target %s listed after a failed create", iqn)
+	}
+	vmExec(t, "! targetcli /iscsi/"+iqn+" ls >/dev/null 2>&1 && "+
+		"! targetcli ls /backstores/block | grep -q '\\[/dev/zvol/"+zvol+" ' && "+
+		"! grep -q "+iqn+" /etc/rtslib-fb-target/saveconfig.json")
+
+	// CHAP, allow-all: before #230 generate_node_acls stayed 0, so nobody
+	// could log in.
+	initiator := lioInitiator(t)
+	chap := map[string]any{"zvol": zvol, "iqn": iqn, "auth_mode": "chap", "chap_user": "itest", "chap_password": "itest-secret-123"}
+	assertTasks(t, apiOK(t, "POST", "/api/v1/iscsi/targets", chap))
+	if !iscsiLogin(t, iqn, "itest", "itest-secret-123") {
+		t.Fatalf("CHAP allow-all: login with the right secret failed")
+	}
+	if iscsiLogin(t, iqn, "itest", "wrong-secret-123") {
+		t.Fatalf("CHAP allow-all: login with a wrong secret succeeded")
+	}
+
+	// Conflicts are refused before anything runs.
+	apiStatus(t, http.StatusConflict, "POST", "/api/v1/iscsi/targets", chap)
+	apiStatus(t, http.StatusConflict, "POST", "/api/v1/iscsi/targets", map[string]any{
+		"zvol": zvol, "iqn": "iqn.2026-12.local.dumpstore:itest-other", "auth_mode": "none",
+	})
+	assertTasks(t, apiOK(t, "DELETE", v1("/iscsi/targets/%s", iqn), nil))
+
+	// CHAP with an explicit initiator ACL: TPG-level credentials don't apply
+	// to it, so before #230 this login failed too.
+	chap["initiators"] = []string{initiator}
+	assertTasks(t, apiOK(t, "POST", "/api/v1/iscsi/targets", chap))
+	if !iscsiLogin(t, iqn, "itest", "itest-secret-123") {
+		t.Fatalf("CHAP with initiator ACL: login with the right secret failed")
+	}
+	if iscsiLogin(t, iqn, "itest", "wrong-secret-123") {
+		t.Fatalf("CHAP with initiator ACL: login with a wrong secret succeeded")
+	}
+	assertTasks(t, apiOK(t, "DELETE", v1("/iscsi/targets/%s", iqn), nil))
+
+	// tank/itest-c-d and tank/itest-c/d both mapped to backstore
+	// tank-itest-c-d; deleting one target removed the other's backstore.
+	parent, dashed, nested := testPool+"/itest-c", testPool+"/itest-c-d", testPool+"/itest-c/d"
+	const iqnDashed, iqnNested = "iqn.2026-12.local.dumpstore:itest-dashed", "iqn.2026-12.local.dumpstore:itest-nested"
+	for _, z := range []string{dashed, parent} {
+		destroyDatasetInVM(z)
+		t.Cleanup(func() { destroyDatasetInVM(z) })
+	}
+	t.Cleanup(func() { removeLIOTarget(iqnDashed, dashed); removeLIOTarget(iqnNested, nested) })
+	apiOK(t, "POST", "/api/v1/datasets", map[string]any{"name": parent, "type": "filesystem"})
+	createZvol(t, dashed)
+	createZvol(t, nested)
+	assertTasks(t, apiOK(t, "POST", "/api/v1/iscsi/targets", map[string]any{"zvol": dashed, "iqn": iqnDashed, "auth_mode": "none"}))
+	assertTasks(t, apiOK(t, "POST", "/api/v1/iscsi/targets", map[string]any{"zvol": nested, "iqn": iqnNested, "auth_mode": "none"}))
+	if !hasTarget(t, iqnDashed, dashed) || !hasTarget(t, iqnNested, nested) {
+		t.Fatalf("both targets should be listed with their own zvol")
+	}
+	assertTasks(t, apiOK(t, "DELETE", v1("/iscsi/targets/%s", iqnNested), nil))
+	if !hasTarget(t, iqnDashed, dashed) {
+		t.Fatalf("deleting %s took %s with it", iqnNested, iqnDashed)
+	}
+	vmExec(t, "targetcli ls /iscsi/"+iqnDashed+"/tpg1/luns | grep -q /dev/zvol/"+dashed)
+	assertTasks(t, apiOK(t, "DELETE", v1("/iscsi/targets/%s", iqnDashed), nil))
+}
+
+// removeLIOTarget deletes a target and any block backstore on zvol's device,
+// whatever its name, and saves.
+func removeLIOTarget(iqn, zvol string) {
+	_, _ = vmExecErr("targetcli /iscsi delete " + iqn + " >/dev/null 2>&1;" +
+		" for b in $(targetcli ls /backstores/block 2>/dev/null | grep '\\[/dev/zvol/" + zvol + " ' | sed -n 's/^.*o- \\([^ ]*\\) .*$/\\1/p'); do" +
+		" targetcli /backstores/block delete $b >/dev/null 2>&1; done;" +
+		" targetcli saveconfig >/dev/null 2>&1; true")
+}
+
+// lioInitiator returns the VM's open-iscsi initiator name, skipping the test
+// without open-iscsi.
+func lioInitiator(t *testing.T) string {
+	t.Helper()
+	if _, err := vmExecErr("command -v iscsiadm"); err != nil {
+		skipMissingTool(t, "iscsiadm (open-iscsi) not in VM %s", vmName)
+	}
+	name := strings.TrimSpace(vmExec(t, "sed -n 's/^InitiatorName=//p' /etc/iscsi/initiatorname.iscsi"))
+	if name == "" {
+		t.Fatalf("no InitiatorName in /etc/iscsi/initiatorname.iscsi")
+	}
+	return name
+}
+
+// iscsiLogin logs the VM's own initiator into iqn on 127.0.0.1 with CHAP
+// and reports whether the login succeeded; it always logs out and forgets
+// the node again.
+func iscsiLogin(t *testing.T, iqn, user, secret string) bool {
+	t.Helper()
+	node := "iscsiadm -m node -T " + iqn + " -p 127.0.0.1"
+	vmExec(t, "iscsiadm -m discovery -t st -p 127.0.0.1 >/dev/null && "+
+		node+" -o update -n node.session.auth.authmethod -v CHAP && "+
+		node+" -o update -n node.session.auth.username -v "+user+" && "+
+		node+" -o update -n node.session.auth.password -v "+secret)
+	_, err := vmExecErr("timeout 30 " + node + " --login >/dev/null 2>&1")
+	_, _ = vmExecErr(node + " --logout >/dev/null 2>&1; " + node + " -o delete >/dev/null 2>&1; true")
+	return err == nil
 }
 
 // legacyCtlConf is the format the pre-#186 block-patching playbook wrote:
