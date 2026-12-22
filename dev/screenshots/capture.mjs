@@ -83,10 +83,56 @@ await sleep(4000); // initial load + slow metrics (iostat, SMART)
 // ── Sysinfo / pools ──────────────────────────────────────────────────────────
 console.log('pools');
 await tab('pools');
+// Give tank a log, cache and spare from the VM's free disks so the vdev tree
+// shows device classes. All three are removable again; special/dedup are not
+// added, since on this single-disk pool zpool would need -f and removing them
+// could leave the long-lived VM changed (lesson 13). Calls go through the
+// app's own API, same-origin, as the UI sends them.
+const extraVdevs = [['log', { devices: ['vdc'], mirror: false }], ['cache', { devices: ['vdd'] }], ['spare', { devices: ['vde'] }]];
+async function poolApi(method, p, body) {
+  const res = await page.evaluate(async (method, p, body) => {
+    const r = await fetch(p, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    return { ok: r.ok, text: r.ok ? '' : await r.text() };
+  }, method, p, body);
+  if (!res.ok) throw new Error(`${method} ${p}: ${res.text}`);
+}
+for (const [kind, body] of extraVdevs) await poolApi('POST', `/api/v1/pools/tank/${kind}`, body);
+await page.reload({ waitUntil: 'networkidle2' });
+await sleep(4000);
+await tab('pools');
 await sleep(2000);
+// The VM's virtio disks report no S.M.A.R.T. data; an empty Disk Health
+// section would only make the feature look broken.
+const hideEmptySmart = () => page.evaluate(() => {
+  const wrap = document.getElementById('smart-wrap');
+  wrap.style.display = 'none';
+  wrap.previousElementSibling.style.display = 'none';
+});
+await hideEmptySmart();
 await shotPage('sysinfo.png');
+for (const d of ['vdc', 'vdd', 'vde']) await poolApi('DELETE', `/api/v1/pools/tank/devices/${d}`);
+await page.reload({ waitUntil: 'networkidle2' });
+await sleep(3000);
+await tab('pools');
+await hideEmptySmart();
+// Fill the dialog so the per-disk roles show: a data mirror plus a log.
 await page.click('#createPoolBtn');
-await shotDialog('createPoolDialog', 'pool-create.png', 1500);
+await page.waitForSelector('.create-pool-role[data-device="/dev/vde"]');
+await page.evaluate(() => {
+  const roles = { '/dev/vdc': 'data', '/dev/vdd': 'data', '/dev/vde': 'log' };
+  for (const sel of document.querySelectorAll('.create-pool-role')) {
+    if (roles[sel.dataset.device]) {
+      sel.value = roles[sel.dataset.device];
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+  for (const id of ['createPoolName', 'createPoolConfirmInput']) {
+    const el = document.getElementById(id);
+    el.value = 'backup';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+});
+await shotDialog('createPoolDialog', 'pool-create.png', 800);
 
 // ── Datasets ─────────────────────────────────────────────────────────────────
 console.log('datasets');

@@ -11,39 +11,43 @@ dumpstore **manages** ZFS and sharing (SMB, NFS, iSCSI, wsdd, and the local user
 ## Features
 
 **Pools & disks**
-- Pool overview with health, usage, fragmentation, dedup ratio, vdev tree, live I/O statistics, and S.M.A.R.T. health per drive
-- Create, import, and export pools; add data vdevs, cache, log, and spare devices
-- Replace, offline, and online devices with resilver progress
-- Start/cancel scrubs and schedule them per pool (cron) on dumpstore's own scheduler; the OS's scrub job is shown, never edited, and on Debian/Ubuntu a scheduled pool is excluded from it so it isn't scrubbed twice
+- Pool overview: health, capacity, fragmentation, dedup ratio, live I/O and the vdev tree
+- Create, import and export pools; give every disk a role at create time (data, special, dedup, log, cache, spare) or add those vdevs later
+- Replace, offline and online disks with resilver progress; S.M.A.R.T. health per drive
+- Start and cancel scrubs, and schedule them per pool with cron; the OS's own scrub job is shown, never edited
 
 **Datasets & snapshots**
-- Per-pool dataset browser with a detail drawer for inline property editing, sharing, permissions (ACLs and the mountpoint's owner), and snapshots
-- Create, rename, and destroy datasets and volumes; per-user/group space usage and quotas; `zfs rewrite` as a background job
-- Snapshot create, clone, diff, and (batch) delete
-- Native auto-snapshot scheduling for `com.sun:auto-snapshot*`, with takeover from / release back to the OS daemon, and buckets set to `true` for zfs-auto-snapshot keep working with its default keep counts
+- Dataset browser with a detail drawer for properties, sharing, permissions and snapshots
+- Create, rename and destroy datasets and zvols, refused while a share, iSCSI target or replication task still uses them
+- Per-user and per-group quotas; `zfs rewrite` as a background job (OpenZFS 2.3+)
+- Snapshot create, clone, diff and batch delete
+- Built-in auto-snapshot scheduler for `com.sun:auto-snapshot*`, with takeover from and release back to the OS daemon
 
 **Replication & jobs**
-- One-shot `zfs send | zfs recv` to a local pool or over SSH, incremental and `--raw`
-- Cron-scheduled replication (standard 5-field syntax with Vixie cron day semantics) with holds, incremental selection, and retention pruning on source and destination — one run at a time per task, recursive tasks prune child snapshots together with the parent, a failed run removes its own snapshot instead of leaving it on the source, and an unreachable target or hung command fails the run instead of blocking the task
-- Long-running work runs as cancellable background jobs whose records survive restarts (written atomically, even under concurrent updates); cancel reaches every process of a send/receive pipeline, also after `zfs send` has exited; shutdown terminates every running job (no orphaned transfers on FreeBSD either), and a job that completed on its own keeps its success status even if a cancel races it
+- One-off `zfs send | zfs recv` to a local pool or over SSH, incremental and `--raw`
+- Cron-scheduled replication with holds, automatic incremental bases and per-task retention on both sides
+- Long transfers run as cancellable background jobs that survive a restart and are never orphaned on shutdown
 
 **Sharing**
-- NFS via the ZFS `sharenfs` property
-- SMB usershares, Samba users, `[homes]`, and Time Machine shares — dumpstore owns `smb.conf`; every write is checked with `testparm` first and rolled back if Samba won't reload with it
-- Windows network discovery via wsdd, kept in sync with Samba's workgroup
-- iSCSI targets for zvols (`targetcli`/LIO on Linux, `ctld` on FreeBSD — dumpstore owns `/etc/ctl.conf`) with CHAP and initiator ACLs
-- Start, stop, enable, and disable Samba, NFS, iSCSI, and wsdd from the Services tab
-- Datasets still referenced by a share, iSCSI target, or replication task can't be destroyed, renamed, or re-mounted — the UI lists what blocks it
+- SMB shares, Samba users, `[homes]` and Time Machine targets; dumpstore owns `smb.conf` and checks every write with `testparm`
+- NFS through the ZFS `sharenfs` property
+- iSCSI targets for zvols with CHAP and initiator ACLs (`targetcli` on Linux, an owned `/etc/ctl.conf` on FreeBSD)
+- Windows network discovery through wsdd; start, stop, enable and disable Samba, NFS, iSCSI and wsdd
 
 **Users & permissions**
-- Local users (including SSH keys and Samba password sync) and groups; key files in users' homes are edited safely as root (symlinked or hard-linked files are refused), chown/ACL changes refuse unmounted datasets and symlinked mountpoints, and an edit that doesn't touch supplementary groups leaves them unchanged
-- POSIX and NFSv4 ACLs (NFSv4 on FreeBSD), dataset owner/group
+- Local users and groups, with SSH keys and Samba password sync
+- POSIX and NFSv4 ACLs, and dataset owner/group
 
-**Operations**
-- Session login with argon2id, connection timeouts, a 1 MiB request body cap, cross-site write protection, per-client limits and `Secure` cookies behind a trusted proxy, credential changes that need the current password and end every session, no auth bypass through encoded `..` paths, reverse-proxy delegation (`X-Remote-User`), TLS with self-signed, existing, or ACME certificates (all settings, ACME included, saved to `dumpstore.conf` as one locked write)
-- Live UI updates over Server-Sent Events, with REST polling as soon as the stream drops (the header badge shows *live* or *polling*); every write streams its own progress to the tab that started it, and its result survives a dropped connection (operation IDs)
+**Security & operation**
+- argon2id password login with rate limiting, or delegation to a trusted reverse proxy; cross-site writes refused
+- TLS with self-signed, existing or ACME certificates (ACME renewal is manual for now, [#190](https://github.com/langerma/dumpstore/issues/190))
+- Every write streams its own progress to the op-log, and its result survives a dropped connection
+- Live updates over Server-Sent Events, with polling as a fallback
+
+**Observability & API**
 - Prometheus `/metrics` and optional OpenTelemetry export (traces, logs, metrics)
-- Per-request `req_id` log correlation and an audit line for every mutating operation
+- A request ID on every log line and an audit entry for every write
+- Versioned HTTP API under `/api/v1` with an OpenAPI 3.1 spec generated from the code ([`api/openapi.json`](https://github.com/langerma/dumpstore/blob/main/api/openapi.json))
 
 The full list with versions, and what is planned, is in [FEATURES.md](https://github.com/langerma/dumpstore/blob/main/FEATURES.md).
 
