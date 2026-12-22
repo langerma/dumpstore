@@ -128,10 +128,10 @@ ci-full: ci
 # dev/ci/gofmt.sh resolves the version: BSD make (make install on the
 # FreeBSD VM) reads this file too, so no GNU-only $(shell …) here.
 fmt:
-	@dev/ci/gofmt.sh -w $$(git ls-files '*.go')
+	@dev/ci/gofmt.sh -w $$(git ls-files --cached --others --exclude-standard '*.go')
 
 fmt-check:
-	@out=$$(dev/ci/gofmt.sh -l $$(git ls-files '*.go')) || exit 1; \
+	@out=$$(dev/ci/gofmt.sh -l $$(git ls-files --cached --others --exclude-standard '*.go')) || exit 1; \
 	if [ -n "$$out" ]; then \
 	  echo "gofmt (go.mod toolchain) would reformat — run 'make fmt':"; echo "$$out"; exit 1; \
 	fi

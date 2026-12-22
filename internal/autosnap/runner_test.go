@@ -49,8 +49,26 @@ func TestEvalBucket(t *testing.T) {
 			bucket: BucketHourly, wantOK: false,
 		},
 		{
-			name:   "bucket=non-numeric rejects",
+			// Upstream zfs-auto-snapshot: "true" means on, with its default
+			// keep count. Was treated as off, so datasets configured for the
+			// OS daemon stopped getting snapshots after a takeover (#224).
+			name:   "bucket=true uses the upstream keep count",
 			props:  zfs.AutoSnapshotProps{Master: prop("true"), Hourly: prop("true")},
+			bucket: BucketHourly, wantOK: true, wantKeep: 24,
+		},
+		{
+			name:   "frequent=true keeps 4",
+			props:  zfs.AutoSnapshotProps{Master: prop("true"), Frequent: prop("true")},
+			bucket: BucketFrequent, wantOK: true, wantKeep: 4,
+		},
+		{
+			name:   "bucket=false rejects",
+			props:  zfs.AutoSnapshotProps{Master: prop("true"), Daily: prop("false")},
+			bucket: BucketDaily, wantOK: false,
+		},
+		{
+			name:   "bucket=non-numeric rejects",
+			props:  zfs.AutoSnapshotProps{Master: prop("true"), Hourly: prop("yes")},
 			bucket: BucketHourly, wantOK: false,
 		},
 		{
@@ -88,7 +106,11 @@ func TestPruneSelection(t *testing.T) {
 			"tank/data@zfs-auto-snap_hourly-2026-05-24-1000",
 			"tank/data@zfs-auto-snap_hourly-2026-05-24-1100",
 		}},
-		{"keep 0 destroys all", 0, in},
+		// keep < 1 never prunes: keepFromValue can't produce it, and a bad
+		// value must not wipe the bucket (#224; this used to destroy all).
+		{"keep 0 destroys nothing", 0, nil},
+		{"negative keep destroys nothing", -3, nil},
+		{"keep 1 leaves the newest", 1, in[:4]},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

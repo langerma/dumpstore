@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -115,7 +115,7 @@ func (r *Runner) processBucket(ctx context.Context, b Bucket) {
 		trace.WithAttributes(attribute.String("autosnap.bucket", string(b))))
 	defer span.End()
 
-	props, err := zfs.ListAutoSnapshotProps()
+	props, err := listProps()
 	if err != nil {
 		slog.ErrorContext(ctx, "autosnap: list props failed", "bucket", b, "err", err)
 		span.RecordError(err)
@@ -149,8 +149,13 @@ func (r *Runner) processBucket(ctx context.Context, b Bucket) {
 	if created > 0 || pruned > 0 {
 		slog.InfoContext(ctx, "autosnap: tick complete",
 			"bucket", b, "created", created, "pruned", pruned)
+		// Publish the fresh list, like the write handlers do. Publishing
+		// nil did nothing for the UI and left null in the broker cache for
+		// new subscribers (#224).
 		if r.pub != nil {
-			r.pub.Publish("snapshot.query", nil) // best-effort trigger UI refresh
+			if snaps, err := listSnapshots(); err == nil {
+				r.pub.Publish("snapshot.query", snaps)
+			}
 		}
 	}
 }
@@ -176,7 +181,7 @@ func evalBucket(p zfs.AutoSnapshotProps, b Bucket) (bool, int) {
 	case BucketMonthly:
 		v = p.Monthly.Value
 	}
-	keep, ok := keepFromValue(v)
+	keep, ok := keepFromValue(b, v)
 	if !ok {
 		return false, 0
 	}
@@ -184,17 +189,15 @@ func evalBucket(p zfs.AutoSnapshotProps, b Bucket) (bool, int) {
 }
 
 // pruneBucket lists the dataset's snapshots in the bucket (by prefix match,
-// sorted oldest first) and destroys any beyond keep. Returns the number
-// destroyed.
+// sorted oldest first) and destroys those pruneSelection picks. Returns the
+// number destroyed. It used to make its own selection while the tested
+// pruneSelection went unused (#224).
 func pruneBucket(dataset string, b Bucket, keep int) (int, error) {
 	names, err := listBucketSnapshots(dataset, b)
 	if err != nil {
 		return 0, err
 	}
-	if len(names) <= keep {
-		return 0, nil
-	}
-	excess := names[:len(names)-keep]
+	excess := pruneSelection(names, keep)
 	for _, snap := range excess {
 		if err := runCmd("zfs", "destroy", snap); err != nil {
 			return 0, fmt.Errorf("destroy %s: %w", snap, err)
@@ -226,16 +229,14 @@ func listBucketSnapshots(dataset string, b Bucket) ([]string, error) {
 	return names, nil
 }
 
-// pruneSelection is the pure-Go variant of pruneBucket's sort/select step,
-// extracted for unit testing without touching zfs.
+// pruneSelection picks the snapshots pruneBucket destroys: the oldest ones
+// beyond keep, oldest first. keep < 1 selects nothing — keepFromValue never
+// yields it, and a bad value must not wipe a whole bucket.
 func pruneSelection(sortedOldestFirst []string, keep int) []string {
-	if len(sortedOldestFirst) <= keep {
+	if keep < 1 || len(sortedOldestFirst) <= keep {
 		return nil
 	}
-	out := make([]string, len(sortedOldestFirst)-keep)
-	copy(out, sortedOldestFirst[:len(sortedOldestFirst)-keep])
-	sort.Strings(out)
-	return out
+	return slices.Clone(sortedOldestFirst[:len(sortedOldestFirst)-keep])
 }
 
 // cmdTimeout bounds each zfs command (snapshot, destroy, list) so a hung one
@@ -249,12 +250,21 @@ var cmdTimeout = 2 * time.Minute
 // open after the command was killed.
 const cmdWaitDelay = 5 * time.Second
 
-func runCmd(name string, args ...string) error {
-	_, err := runOut(name, args...)
+// runCmd, runOut, listSnapshots and listProps are variables so tests can record
+// commands and return canned listings.
+var (
+	runCmd        = execCmd
+	runOut        = execOut
+	listSnapshots = zfs.ListSnapshots
+	listProps     = zfs.ListAutoSnapshotProps
+)
+
+func execCmd(name string, args ...string) error {
+	_, err := execOut(name, args...)
 	return err
 }
 
-func runOut(name string, args ...string) ([]byte, error) {
+func execOut(name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
