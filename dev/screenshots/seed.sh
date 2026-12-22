@@ -134,6 +134,11 @@ down() {
 	done
 	id=$(curl -fsS -b "$CK" "$URL/api/v1/replication/tasks" | python3 -c 'import json,sys; print(next((t["id"] for t in json.load(sys.stdin) if t["name"]=="documents-nightly"), ""))')
 	[ -n "$id" ] && api DELETE "/api/v1/replication/tasks/$id"
+	# The demo task's finished runs would pile up in the Jobs tab across captures.
+	curl -fsS -b "$CK" "$URL/api/v1/jobs" | python3 -c 'import json,sys
+for j in json.load(sys.stdin):
+    if "'"$POOL"'/backups/documents" in j["args"] and j["status"] not in ("running", "queued"): print(j["id"])' |
+		while read -r jid; do api DELETE "/api/v1/jobs/$jid"; done
 	api DELETE "/api/v1/iscsi/targets/iqn.2026-10.lan.nas:win11" || true
 	api DELETE /api/v1/smb/timemachine/timemachine || true
 	api DELETE /api/v1/smb/homes || true

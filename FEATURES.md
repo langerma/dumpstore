@@ -93,10 +93,6 @@
 | Same-host proxy: `trusted_proxies: ["127.0.0.1/32"]` trusts every local user's `X-Remote-User` | Medium | [#212](https://github.com/langerma/dumpstore/issues/212) | Any local process can impersonate the admin; fixed by socket-scoped trust in #212. Until then: proxy on another host, or no shared shell access |
 | Service/system exec calls have no timeout (`systemctl`, `service`, `pdbedit`, …) | Medium | [#314](https://github.com/langerma/dumpstore/issues/314) | A hung command pins the request forever; #276 fixed only replication/autosnap |
 | OS disk offered as unused in Create Pool and the other disk pickers | Medium | [#320](https://github.com/langerma/dumpstore/issues/320) | In-use detection only matches pool vdevs; mounted, swap and LVM/md/geli disks show as free |
-| Replication *Last run* always shows "never" | Medium | [#321](https://github.com/langerma/dumpstore/issues/321) | The task list strips `last_runs`, which the tab reads |
-| Jobs tab shows the job type as target for replication runs | Low | [#322](https://github.com/langerma/dumpstore/issues/322) | `jobTarget()` only parses `snapshot.send` and `dataset.rewrite` |
-| Checkbox labels with inline code break into columns | Low | [#323](https://github.com/langerma/dumpstore/issues/323) | Replication, rewrite and import pool dialogs; replication dialog also has the wrong fieldset markup |
-| Dataset drawer's Sharing buttons overflow the panel | Low | [#324](https://github.com/langerma/dumpstore/issues/324) | A long `sharenfs` value pushes *Configure…* past the edge |
 
 ---
 

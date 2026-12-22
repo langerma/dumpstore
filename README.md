@@ -81,6 +81,10 @@ See [FEATURES.md](FEATURES.md) for the full list with versions, and for what is 
 <td><img src="screenshots/users-groups.png" width="420" alt="Users, groups, Samba, and Windows discovery"></td>
 <td><img src="screenshots/services.png" width="420" alt="Services"></td>
 </tr>
+<tr>
+<td><img src="screenshots/replication.png" width="420" alt="Scheduled replication tasks"></td>
+<td><img src="screenshots/jobs.png" width="420" alt="Background jobs"></td>
+</tr>
 </table>
 
 More — every dialog and panel — on the [Screenshots](https://github.com/langerma/dumpstore/wiki/Screenshots) wiki page.

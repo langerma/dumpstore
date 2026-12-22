@@ -773,7 +773,7 @@ Run safety (#222): at most one run per task is in flight at a time — a schedul
 
 ### GET /api/v1/replication/tasks
 
-Returns all replication tasks (without `last_runs`). Use `/history` to retrieve run records.
+Returns all replication tasks. `last_runs` carries only each task's latest run (omitted when it has never run), which the Replication tab shows as *Last run*; use `/history` for the full run records (#321).
 
 ### POST /api/v1/replication/tasks
 

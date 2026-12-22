@@ -4,9 +4,13 @@ Captured from the Linux dev VM with demo data by `make screenshots` (see `dev/sc
 
 ## Pools & system
 
-**Sysinfo tab — host, installed software, network, pools, I/O**
+**Sysinfo tab — host, installed software, network, pools with log, cache and spare, I/O**
 
-![Sysinfo tab — host, installed software, network, pools, I/O](https://raw.githubusercontent.com/langerma/dumpstore/main/screenshots/sysinfo.png)
+![Sysinfo tab — host, installed software, network, pools with log, cache and spare, I/O](https://raw.githubusercontent.com/langerma/dumpstore/main/screenshots/sysinfo.png)
+
+**Create a pool — a role per disk (data, special, dedup, log, cache, spare)**
+
+![Create a pool — a role per disk (data, special, dedup, log, cache, spare)](https://raw.githubusercontent.com/langerma/dumpstore/main/screenshots/pool-create.png)
 
 ## Datasets
 
@@ -69,6 +73,20 @@ Captured from the Linux dev VM with demo data by `make screenshots` (see `dev/sc
 **Delete confirmation**
 
 ![Delete confirmation](https://raw.githubusercontent.com/langerma/dumpstore/main/screenshots/delete-snapshot.png)
+
+## Replication & jobs
+
+**Scheduled replication tasks with their last run**
+
+![Scheduled replication tasks with their last run](https://raw.githubusercontent.com/langerma/dumpstore/main/screenshots/replication.png)
+
+**New replication task**
+
+![New replication task](https://raw.githubusercontent.com/langerma/dumpstore/main/screenshots/replication-task.png)
+
+**Background jobs**
+
+![Background jobs](https://raw.githubusercontent.com/langerma/dumpstore/main/screenshots/jobs.png)
 
 ## Users & services
 

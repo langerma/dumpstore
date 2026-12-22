@@ -1902,6 +1902,7 @@
             "type": "string"
           },
           "last_runs": {
+            "description": "Recent runs, oldest first. The task list (GET /api/v1/replication/tasks) carries only the latest run; the full history is at /api/v1/replication/tasks/{id}/history (#321)",
             "items": {
               "$ref": "#/components/schemas/ReplicationRun"
             },

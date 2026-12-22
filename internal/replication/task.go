@@ -48,7 +48,7 @@ type Task struct {
 	Enabled        bool        `json:"enabled"`
 	CreatedAt      time.Time   `json:"created_at"`
 	UpdatedAt      time.Time   `json:"updated_at"`
-	LastRuns       []RunRecord `json:"last_runs,omitempty"`
+	LastRuns       []RunRecord `json:"last_runs,omitempty" doc:"Recent runs, oldest first. The task list (GET /api/v1/replication/tasks) carries only the latest run; the full history is at /api/v1/replication/tasks/{id}/history (#321)"`
 }
 
 // RunRecord is one entry in Task.LastRuns.
