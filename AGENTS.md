@@ -146,7 +146,7 @@ The service lifecycle (unit file, enable/disable) stays with the OS. dumpstore o
 | NFS | ✅ via ZFS | ZFS `sharenfs` property (ZFS manages `/etc/exports`) |
 | iSCSI (FreeBSD) | ✅ full | `/etc/ctl.conf` — rendered from `internal/iscsi/ctl.conf.tmpl`, init gate `POST /api/v1/iscsi/init` (backup `ctl.conf.pre-dumpstore`) |
 | iSCSI (Linux) | ✅ via CLI | `targetcli saveconfig` |
-| TLS | ✅ full | `dumpstore.conf` |
+| TLS / auth settings | ✅ full | `dumpstore.conf` — written whole by Go (`auth.Config.Persist`) under the config lock; no playbook patches it (#227) |
 | Users/Groups | — | OS is source of truth (`useradd`/`groupadd`) |
 
 Do not add partial-ownership patterns (block-patching, lineinfile into a shared config). Either own the file fully or don't touch it.

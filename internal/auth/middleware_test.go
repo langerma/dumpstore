@@ -41,7 +41,7 @@ func TestWrapRejectsEncodedDotSegments(t *testing.T) {
 	})
 	mux.Handle("/", http.FileServer(http.Dir(static)))
 
-	cfg := &Config{Username: "admin", UnprotectedPaths: []string{"/metrics"}}
+	cfg := &Config{Fields: Fields{Username: "admin", UnprotectedPaths: []string{"/metrics"}}}
 	store := NewSessionStore(time.Hour)
 	session := store.Create()
 	h := NewMiddleware(cfg, store).Wrap(mux)

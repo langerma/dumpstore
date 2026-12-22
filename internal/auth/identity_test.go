@@ -10,7 +10,7 @@ import (
 // TestIdentity: X-Remote-User is honoured only from trusted_proxies (#195).
 // whoami and the auth middleware share Identity, so both are checked.
 func TestIdentity(t *testing.T) {
-	cfg := &Config{Username: "admin", TrustedProxies: []string{"10.0.0.0/8"}}
+	cfg := &Config{Fields: Fields{Username: "admin", TrustedProxies: []string{"10.0.0.0/8"}}}
 	store := NewSessionStore(time.Hour)
 	m := NewMiddleware(cfg, store)
 	session := store.Create()

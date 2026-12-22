@@ -19,7 +19,7 @@ func TestConfigConcurrentAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &Config{Username: "admin", PasswordHash: hash}
+	cfg := &Config{Fields: Fields{Username: "admin", PasswordHash: hash}}
 	store := NewSessionStore(time.Hour)
 	session := store.Create()
 	m := NewMiddleware(cfg, store)
@@ -62,7 +62,7 @@ func TestConfigConcurrentAccess(t *testing.T) {
 // TestLoginPageHidesUsername covers #220: the login form no longer hands the
 // admin username to unauthenticated visitors.
 func TestLoginPageHidesUsername(t *testing.T) {
-	cfg := &Config{Username: "secret-admin-name"}
+	cfg := &Config{Fields: Fields{Username: "secret-admin-name"}}
 	w := httptest.NewRecorder()
 	handleLoginPage(cfg, NewSessionStore(time.Hour))(w, httptest.NewRequest("GET", "/login", nil))
 	if strings.Contains(w.Body.String(), "secret-admin-name") {

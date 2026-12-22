@@ -99,7 +99,7 @@ func TestLoginSecureCookieBehindProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &Config{Username: "admin", PasswordHash: hash, TrustedProxies: []string{"10.0.0.0/8"}}
+	cfg := &Config{Fields: Fields{Username: "admin", PasswordHash: hash, TrustedProxies: []string{"10.0.0.0/8"}}}
 	login := handleLogin(cfg, NewSessionStore(time.Hour), NewRateLimiter(cfg.TrustedProxies))
 	for _, c := range []struct {
 		remote, proto string

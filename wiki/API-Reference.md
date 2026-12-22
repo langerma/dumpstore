@@ -98,7 +98,7 @@ Deletes the session server-side, expires the cookie (`Max-Age=-1`), and redirect
 | `current_password` | yes | Must match the stored hash |
 | `new_password` | yes | Non-empty; no other strength rules |
 
-The new password is hashed (argon2id) in Go and written to `password_hash` in `dumpstore.conf` by `auth_set_password.yml`. The new hash is used for the next login straight away. Then **all sessions are invalidated**, including the caller's, so a cookie issued under the old password (a stolen one included) can't outlive it (#271). Returns Ansible task steps.
+The new password is hashed (argon2id) in Go and written to `password_hash` in `dumpstore.conf`: Go rewrites the whole file under the config lock, so memory and disk change together (#227). The new hash is used for the next login straight away. Then **all sessions are invalidated**, including the caller's, so a cookie issued under the old password (a stolen one included) can't outlive it (#271). Returns Ansible task steps.
 
 `400` invalid body or empty `new_password` · `401 "current password is incorrect"` (also when no password is configured) · `500` hashing or playbook failure.
 
@@ -113,7 +113,7 @@ The new password is hashed (argon2id) in Go and written to `password_hash` in `d
 | `username` | yes | `^[a-zA-Z][a-zA-Z0-9._-]{0,62}$` — starts with a letter, max 63 chars |
 | `current_password` | yes | Must match the stored hash, so a session alone can't rename the admin and lock everyone out (#271) |
 
-Writes `username` in `dumpstore.conf` via `auth_set_username.yml`, then **invalidates all sessions**, including the caller's, so everyone has to log in again. Returns Ansible task steps.
+Writes `username` to `dumpstore.conf` (the whole file, from Go, #227), then **invalidates all sessions**, including the caller's, so everyone has to log in again. Returns Ansible task steps.
 
 `400` invalid body or username · `401 "current password is incorrect"` (missing or wrong; checked first) · `500` playbook failure.
 
@@ -1769,7 +1769,7 @@ Remove a Time Machine share from `smb.conf`. Returns Ansible task steps.
 
 ## TLS / HTTPS
 
-TLS settings live in `dumpstore.conf` (`tls_enabled`, `tls_cert_path`, `tls_key_path`), written by `tls_set_config.yml`. **No endpoint switches the running server to HTTPS.** HTTPS starts only when dumpstore is restarted with `--tls` and both cert paths are set. The certificate is read once at startup, so a restart is also needed after every gencert/issue/renew. With `--tls`, `-addr` is ignored: HTTPS listens on `--tls-port` (default `443`) and plain HTTP on `--http-port` (default `80`) answers with `301` to `https://`.
+TLS settings live in `dumpstore.conf` (`tls_enabled`, `tls_cert_path`, `tls_key_path`, and for ACME `acme_enabled`, `acme_email`, `acme_domain`). Every change rewrites the whole file from Go under one lock, so concurrent password, username and TLS changes can't overwrite each other, and the ACME settings survive a restart (#227). **No endpoint switches the running server to HTTPS.** HTTPS starts only when dumpstore is restarted with `--tls` and both cert paths are set. The certificate is read once at startup, so a restart is also needed after every gencert/issue/renew. With `--tls`, `-addr` is ignored: HTTPS listens on `--tls-port` (default `443`) and plain HTTP on `--http-port` (default `80`) answers with `301` to `https://`.
 
 Path fields must be absolute and must not contain NUL, `;`, `|`, `&`, `$` or `` ` ``. Hostnames and domains must be DNS names (labels of letters, digits and `-`).
 

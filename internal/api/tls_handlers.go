@@ -92,30 +92,16 @@ func (h *Handler) tlsGenCert(ctx context.Context, in struct {
 	certPath := req.CertDir + "/cert.pem"
 	keyPath := req.CertDir + "/key.pem"
 
-	cfgOut, cfgErr := h.runOp(ctx, "tls_set_config.yml", map[string]string{
-		"config_path": h.configPath,
-		"cert_path":   certPath,
-		"key_path":    keyPath,
-		"enabled":     "true",
-	})
-	if cfgErr != nil {
-		steps := out.Steps()
-		if cfgOut != nil {
-			steps = append(steps, cfgOut.Steps()...)
-		}
-		return TaskResult{}, opError(cfgErr, steps)
-	}
-
-	h.authCfg.Update(func(c *auth.Config) {
+	steps, err := h.persistAuthConfig(ctx, "Write TLS settings to dumpstore.conf", out.Steps(), func(c *auth.Config) {
 		c.TLSCertPath = certPath
 		c.TLSKeyPath = keyPath
 		c.TLSEnabled = true
 	})
+	if err != nil {
+		return TaskResult{}, err
+	}
 
 	auditLog(ctx, "tls.gencert", req.Hostname, nil)
-
-	steps := out.Steps()
-	steps = append(steps, cfgOut.Steps()...)
 	return TaskResult{Tasks: steps}, nil
 }
 
@@ -142,24 +128,17 @@ func (h *Handler) tlsSetConfig(ctx context.Context, in struct {
 		return TaskResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid cert/key pair: %w", err))
 	}
 
-	out, err := h.runOp(ctx, "tls_set_config.yml", map[string]string{
-		"config_path": h.configPath,
-		"cert_path":   req.CertPath,
-		"key_path":    req.KeyPath,
-		"enabled":     "true",
-	})
-	if err != nil {
-		return TaskResult{}, playbookError(err, out)
-	}
-
-	h.authCfg.Update(func(c *auth.Config) {
+	steps, err := h.persistAuthConfig(ctx, "Write TLS settings to dumpstore.conf", nil, func(c *auth.Config) {
 		c.TLSCertPath = req.CertPath
 		c.TLSKeyPath = req.KeyPath
 		c.TLSEnabled = true
 	})
+	if err != nil {
+		return TaskResult{}, err
+	}
 
 	auditLog(ctx, "tls.set_config", req.CertPath, nil)
-	return TaskResult{Tasks: out.Steps()}, nil
+	return TaskResult{Tasks: steps}, nil
 }
 
 // TLSConfigRequest is the PATCH /api/v1/tls body.
@@ -202,21 +181,9 @@ func (h *Handler) tlsAcmeIssue(ctx context.Context, in struct {
 	certPath := req.CertDir + "/certificates/" + req.Domain + ".crt"
 	keyPath := req.CertDir + "/certificates/" + req.Domain + ".key"
 
-	cfgOut, cfgErr := h.runOp(ctx, "tls_set_config.yml", map[string]string{
-		"config_path": h.configPath,
-		"cert_path":   certPath,
-		"key_path":    keyPath,
-		"enabled":     "true",
-	})
-	if cfgErr != nil {
-		steps := out.Steps()
-		if cfgOut != nil {
-			steps = append(steps, cfgOut.Steps()...)
-		}
-		return TaskResult{}, opError(cfgErr, steps)
-	}
-
-	h.authCfg.Update(func(c *auth.Config) {
+	// ACME settings now reach the file too (#227); they used to live in
+	// memory only, so renewal stopped working after a restart.
+	steps, err := h.persistAuthConfig(ctx, "Write TLS and ACME settings to dumpstore.conf", out.Steps(), func(c *auth.Config) {
 		c.TLSCertPath = certPath
 		c.TLSKeyPath = keyPath
 		c.TLSEnabled = true
@@ -224,11 +191,11 @@ func (h *Handler) tlsAcmeIssue(ctx context.Context, in struct {
 		c.ACMEEmail = req.Email
 		c.ACMEDomain = req.Domain
 	})
+	if err != nil {
+		return TaskResult{}, err
+	}
 
 	auditLog(ctx, "tls.acme_issue", req.Domain, nil)
-
-	steps := out.Steps()
-	steps = append(steps, cfgOut.Steps()...)
 	return TaskResult{Tasks: steps}, nil
 }
 
