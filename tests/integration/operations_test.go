@@ -114,7 +114,8 @@ func TestOperations(t *testing.T) {
 			}
 		}
 	}()
-	time.Sleep(500 * time.Millisecond) // let the subscription register
+	// No wait needed: the server subscribes before it sends the headers, so
+	// Do returning means the subscription exists (#235).
 
 	// A and B each create a snapshot concurrently with their own ID.
 	type res struct {

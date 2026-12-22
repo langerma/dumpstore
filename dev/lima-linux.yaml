@@ -68,7 +68,7 @@ provision:
       apt-get install -y -qq smartmontools rsync make
 
       echo "==> Installing share + ACL tools (exercised by the integration suite)..."
-      apt-get install -y -qq acl samba nfs-kernel-server targetcli-fb open-iscsi zfs-auto-snapshot
+      apt-get install -y -qq acl samba nfs-kernel-server targetcli-fb open-iscsi wsdd-server zfs-auto-snapshot
 
       echo "==> Writing default dev config (admin/admin)..."
       install -d -m 0700 /etc/dumpstore

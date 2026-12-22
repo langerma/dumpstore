@@ -152,3 +152,96 @@ func TestPoolLifecycle(t *testing.T) {
 		return ok && strings.Contains(d.Scan, "scrub")
 	})
 }
+
+// TestPoolDeviceClasses covers the pool write routes the lifecycle test
+// doesn't (#235): a disk already in a pool is refused for a new pool and the
+// pool stays intact; cache, log and data vdevs are added and removed again;
+// a running scrub is cancelled.
+func TestPoolDeviceClasses(t *testing.T) {
+	if len(testDisks) < 2 {
+		skipMissingTool(t, "need 2 test disks, have %v (set DUMPSTORE_TEST_DISKS)", testDisks)
+	}
+	for _, d := range testDisks[:2] {
+		if _, err := vmExecErr("test -e " + d); err != nil {
+			skipMissingTool(t, "test disk %s not attached to VM %s", d, vmName)
+		}
+	}
+	d0, d1 := testDisks[0], testDisks[1]
+	const other = "itestpool2"
+	cleanupItestPool()
+	t.Cleanup(cleanupItestPool)
+	t.Cleanup(func() { _, _ = vmExecErr("zpool destroy -f " + other + " 2>/dev/null; true") })
+
+	apiOK(t, "POST", "/api/v1/pools", map[string]any{
+		"name": itestPool, "vdev_type": "single", "devices": []string{d0},
+	})
+
+	// A disk in an active pool can't start another one. dumpstore never
+	// passes -f, so zpool refuses and reports why; the pool is untouched.
+	body := apiStatus(t, http.StatusInternalServerError, "POST", "/api/v1/pools", map[string]any{
+		"name": other, "vdev_type": "single", "devices": []string{d0},
+	})
+	// Linux: "… is in use and contains a … filesystem"; FreeBSD: "… is
+	// part of active pool …".
+	if !strings.Contains(string(body), "in use") && !strings.Contains(string(body), "active pool") {
+		t.Fatalf("refusal doesn't say the disk is in use: %s", truncate(body, 500))
+	}
+	if _, ok := poolByName(t, other); ok {
+		t.Fatalf("pool %s created on a disk of %s", other, itestPool)
+	}
+	if d, ok := poolStatus(t, itestPool); !ok || d.State != "ONLINE" || !hasVdev(d, base(d0)) {
+		t.Fatalf("%s after the refused create: present=%v %+v", itestPool, ok, d)
+	}
+
+	// Cache, log and data vdev on d1 in turn, each removed again.
+	for _, add := range []struct {
+		what string
+		path string
+		body map[string]any
+	}{
+		{"cache", "/pools/%s/cache", map[string]any{"devices": []string{d1}}},
+		{"log", "/pools/%s/log", map[string]any{"devices": []string{d1}}},
+		{"data vdev", "/pools/%s/vdevs", map[string]any{"vdev_type": "single", "devices": []string{d1}}},
+	} {
+		clearDiskLabels(d1)
+		assertTasks(t, apiOK(t, "POST", v1(add.path, itestPool), add.body))
+		waitFor(t, add.what+" visible", 30*time.Second, func() bool {
+			d, ok := poolStatus(t, itestPool)
+			return ok && hasVdev(d, base(d1))
+		})
+		assertTasks(t, apiOK(t, "DELETE", v1("/pools/%s/devices/%s", itestPool, base(d1)), nil))
+		// A data vdev is evacuated first; on an empty pool that's quick.
+		waitFor(t, add.what+" removed", 2*time.Minute, func() bool {
+			d, ok := poolStatus(t, itestPool)
+			return ok && !hasVdev(d, base(d1))
+		})
+	}
+
+	// Scrub cancel. On a pool this small a scrub ends before it can be
+	// cancelled, so hold it with OpenZFS's scan_suspend_progress tunable
+	// (on both Linux and FreeBSD), restored afterwards.
+	setScanSuspend(t, true)
+	t.Cleanup(func() { setScanSuspend(t, false) })
+	assertTasks(t, apiOK(t, "POST", v1("/pools/%s/scrub", itestPool), nil))
+	waitFor(t, "scrub in progress", 30*time.Second, func() bool {
+		d, ok := poolStatus(t, itestPool)
+		return ok && strings.Contains(d.Scan, "scrub in progress")
+	})
+	assertTasks(t, apiOK(t, "DELETE", v1("/pools/%s/scrub", itestPool), nil))
+	waitFor(t, "scrub canceled", 30*time.Second, func() bool {
+		d, ok := poolStatus(t, itestPool)
+		return ok && strings.Contains(d.Scan, "scrub canceled")
+	})
+}
+
+// setScanSuspend sets OpenZFS's zfs_scan_suspend_progress tunable, which
+// keeps a started scrub from making progress.
+func setScanSuspend(t *testing.T, on bool) {
+	t.Helper()
+	v := "0"
+	if on {
+		v = "1"
+	}
+	vmExec(t, "if [ \"$(uname -s)\" = FreeBSD ]; then sysctl vfs.zfs.scan_suspend_progress="+v+" >/dev/null; "+
+		"else echo "+v+" > /sys/module/zfs/parameters/zfs_scan_suspend_progress; fi")
+}

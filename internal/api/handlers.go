@@ -11,6 +11,7 @@ import (
 	"path"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -118,8 +119,11 @@ func validShellPath(s string) bool { return reShellPath.MatchString(s) }
 func validRemoteSpec(s string) bool { return reRemoteSpec.MatchString(s) }
 
 // validVdevName returns true if s is a safe vdev identifier (device path,
-// short device name, or guid).
-func validVdevName(s string) bool { return reVdevName.MatchString(s) }
+// short device name, or guid). A ".." segment is refused: no device path
+// needs one, and /dev/../<file> would hand zpool an arbitrary file (#235).
+func validVdevName(s string) bool {
+	return reVdevName.MatchString(s) && !slices.Contains(strings.Split(s, "/"), "..")
+}
 
 // validPoolName returns true if s is a safe pool name (no dataset path).
 func validPoolName(s string) bool { return validZFSName(s) && !strings.Contains(s, "/") }
@@ -424,14 +428,10 @@ func (h *Handler) getEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no") // tell Nginx not to buffer this stream
-	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
-
-	// Subscribe to each requested topic.
+	// Subscribe before the headers go out: a client that sees the 200 must
+	// not miss an event published right after. Flushing first left a window
+	// in which events were dropped, which clients could only cover with a
+	// sleep (#235).
 	channels := make(map[string]chan []byte, len(topics))
 	for _, t := range topics {
 		channels[t] = h.broker.Subscribe(t)
@@ -441,6 +441,13 @@ func (h *Handler) getEvents(w http.ResponseWriter, r *http.Request) {
 			h.broker.Unsubscribe(t, ch)
 		}
 	}()
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no") // tell Nginx not to buffer this stream
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
 
 	// Fan-in: one goroutine per topic forwards messages into a single merged channel.
 	// This avoids reflect.Select while keeping the main loop simple.

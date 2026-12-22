@@ -231,7 +231,8 @@ func (h *Handler) RegisterRoutes(reg *apispec.Registry) {
 	handle(reg, route("GET /api/v1/datasets/{name}/properties", "datasets.getProperties", "All properties of a dataset, with source", fails(http.StatusBadRequest)), h.getDatasetProps)
 	handle(reg, route("POST /api/v1/datasets/{name}/rename", "datasets.rename", "Rename a dataset", fails(http.StatusBadRequest, http.StatusNotFound, http.StatusConflict)), h.renameDataset)
 	handle(reg, route("POST /api/v1/datasets/{name}/rewrite", "datasets.rewrite", "Rewrite dataset data in place (background job)",
-		fails(http.StatusBadRequest, http.StatusNotFound), status(http.StatusAccepted)), h.rewriteDataset)
+		fails(http.StatusBadRequest, http.StatusNotFound, http.StatusConflict), status(http.StatusAccepted),
+		describe("409 when the installed OpenZFS has no `zfs rewrite` (see capabilities.rewrite in GET /api/v1/system/schema).")), h.rewriteDataset)
 	handle(reg, route("GET /api/v1/datasets/{name}/userspace", "datasets.quotas.usage", "Per-user or per-group space usage and quotas", fails(http.StatusBadRequest, http.StatusNotFound)), h.getUserSpace)
 	handle(reg, route("PUT /api/v1/datasets/{name}/quotas", "datasets.quotas.set", "Set or clear a user or group quota", fails(http.StatusBadRequest, http.StatusNotFound)), h.setUserQuota)
 	handle(reg, route("GET /api/v1/datasets/{name}/owner", "datasets.owner.get", "Owner and group of the mountpoint", fails(http.StatusBadRequest)), h.getDatasetOwnership)

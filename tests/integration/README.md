@@ -49,6 +49,7 @@ make vm-linux-destroy && make vm-linux-start && make vm-linux-deploy
 | `TestUserQuota` | `userquota@` set/clear + userspace report |
 | `TestSendReceiveJob` | `zfs send \| recv` pipeline through the jobs manager, job polling, job removal |
 | `TestPoolLifecycle` | pool create (mirror), duplicate-name refusal, device offline/online, `zpool replace` + resilver, spare add/remove, export, importable discovery, import |
+| `TestPoolDeviceClasses` | #235: pool create on a disk already in a pool is refused and the pool stays intact; cache, log and data vdevs added and removed; a scrub held by `zfs_scan_suspend_progress` is cancelled |
 | `TestReadEndpoints` | 200 + top-level shape of every read endpoint (sysinfo incl. `otel`, network, version, schema, smart, iostat, poolstatus, devices, dataset properties, whoami, auth/config, tls, acl-status, importable pools, scrub/auto-snapshot schedules, jobs, services, users, groups, smb/status, iscsi targets, replication tasks) + unauthenticated `/metrics` (families present; `http_requests_total` `path` label is the route pattern, e.g. `/api/v1/datasets/{name}`) |
 | *OpenAPI conformance* (after all tests, in `TestMain`) | #181: every JSON response the suite received validates against the served spec's schema for its operation and status, and every 4xx status is documented for that operation; `DUMPSTORE_RECORD=<file>` also writes the recordings as NDJSON |
 | `TestOpenAPISpec` / `TestSchemaValidatorRejects` | #181: `GET /api/v1/openapi.json` is OpenAPI 3.1 with every operation; the live response of every parameterless GET with a declared schema validates against it (types, nullability, required fields, no undocumented properties, enums, minimums); the validator itself rejects mismatches |
@@ -72,14 +73,19 @@ make vm-linux-destroy && make vm-linux-start && make vm-linux-deploy
 | `TestAutosnapTakeoverRelease` | #152, Linux: zfs-auto-snapshot cron entry points disabled by takeover (twice), restored byte-for-byte by release — skipped unless the daemon owns auto-snapshots initially |
 | `TestAutosnapTakeoverReleaseFreeBSD` | #197, FreeBSD only: zfs-periodic switches in `/etc/periodic.conf` and `/etc/periodic.conf.local` set to `NO` by takeover (twice), restored byte-for-byte by release; the three conf files and the record are backed up and restored |
 | `TestAutosnapZfstoolsCron` | #208, FreeBSD only: a `zfs-auto-snapshot` line in `/etc/cron.d` → status `zfstools`, active, `cron_files`; takeover 409 with the file unchanged; a commented-out line is ignored |
-| `TestServices` | Samba restart + enable, unknown service 404, bad action/name 400 |
+| `TestServices` | disable → enable → restart (wsdd on Linux, because of #306; Samba on FreeBSD), original enablement restored; Samba restart; unknown service 404, bad action/name 400 |
+| `TestJobCancel` | #235: a snapshot send to an SSH host that never answers (`ProxyCommand sleep`) is cancelled → `cancelled`, no process left; cancelling a finished or unknown job 400 |
 | `TestTLSGencert` | self-signed cert generation, status, regeneration with another hostname (new CN), cert/key config; invalid input 400 |
 | `TestChangePassword` | wrong current 401, change → session survives, only the new password logs in → change back |
-| `TestRewrite` | `zfs rewrite` background job, volume 400 — skipped when OpenZFS lacks `zfs rewrite` |
+| `TestChangeUsername` | #235: bad name 400; rename → every session ends, only the new name logs in → rename back (on a failed revert, `dumpstore.conf` is restored and the service restarted) |
+| `TestLogout` | #235: logout → 302 to `/login`, the old session cookie is refused afterwards, the shared session is unaffected |
+| `TestWSDDApply` | #235: wsdd apply renders `/etc/default/wsdd` with Samba's workgroup and wsdd reports managed (Linux, wsdd-server); 409 where the unit reads no options file (FreeBSD) |
+| `TestACMEValidation` | #235: ACME issue with bad email/domain/cert_dir 400, renew without ACME 400 (a real issue/renew needs a public domain) |
+| `TestRewrite` | `zfs rewrite` background job, volume 400; on an OpenZFS without `zfs rewrite` (Ubuntu 24.04) the documented 409 |
 
-Deliberately **not** exercised: `change-username` (invalidates every session;
-a mid-test failure would strand the VM's credentials), ACME issue/renew (needs
-a real domain), and service stop/disable.
+Deliberately **not** exercised: a successful ACME issue/renew (needs a public
+domain and an ACME server) and service stop (it would leave the shared VM
+without the daemon for the rest of the suite).
 Tests that rewrite host config (`dumpstore.conf`, `/etc/default/zfs`) back the
 file up and restore it byte-for-byte, so the next deploy starts from the
 provisioned state.

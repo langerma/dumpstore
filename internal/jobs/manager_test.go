@@ -73,9 +73,9 @@ func TestRun_Failure(t *testing.T) {
 
 func TestCancel(t *testing.T) {
 	m := newTestManager(t)
-	j, _ := m.Run(context.Background(), "test", []string{"sh", "-c", "sleep 30"})
-	// Give the child a moment to actually start before signalling.
-	time.Sleep(50 * time.Millisecond)
+	ready := filepath.Join(t.TempDir(), "ready")
+	j, _ := m.Run(context.Background(), "test", []string{"sh", "-c", "touch " + ready + "; sleep 30"})
+	waitFile(t, ready)
 	if err := m.Cancel(j.ID); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
@@ -107,11 +107,12 @@ func TestShutdown_InterruptsRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	j, err := m.Run(context.Background(), "test", []string{"sh", "-c", "sleep 30"})
+	ready := filepath.Join(dir, "ready")
+	j, err := m.Run(context.Background(), "test", []string{"sh", "-c", "touch " + ready + "; sleep 30"})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
+	waitFile(t, ready)
 	m.Shutdown(2 * time.Second)
 
 	got, ok := m.Get(j.ID)
@@ -139,8 +140,9 @@ func TestShutdown_InterruptsRunning(t *testing.T) {
 
 // TestShutdown_KillsStubbornChild covers #226 end to end: the child
 // ignores SIGTERM, so only the post-grace SIGKILL sweep can stop it. The
-// heartbeat file proves the process is really gone — the orphan that this
-// issue is about kept writing to the dataset after dumpstore exited.
+// orphan that issue is about kept writing to the dataset after dumpstore
+// exited, so the test checks that no process of the job's group survives:
+// not the shell and not its sleep child.
 func TestShutdown_KillsStubbornChild(t *testing.T) {
 	dir := t.TempDir()
 	m, err := NewManager(dir, nil)
@@ -153,30 +155,39 @@ func TestShutdown_KillsStubbornChild(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	time.Sleep(300 * time.Millisecond)
+	waitFile(t, heartbeat) // the trap is set before the first beat
 	m.Shutdown(300 * time.Millisecond)
 
-	// Let the SIGKILL land, then the writer must be silent.
-	time.Sleep(400 * time.Millisecond)
-	first := countLines(t, heartbeat)
-	time.Sleep(400 * time.Millisecond)
-	second := countLines(t, heartbeat)
-	if second != first {
-		t.Errorf("child still writing after shutdown: heartbeat grew from %d to %d lines", first, second)
-	}
 	final := waitTerminal(t, m, j.ID)
 	if final.Status != StatusInterrupted {
 		t.Errorf("status = %s, want interrupted", final.Status)
 	}
+	// The shell is reaped by now; its sleep child got the group-wide
+	// SIGKILL. Nothing whose command line names the heartbeat may remain.
+	waitGone(t, heartbeat)
 }
 
-func countLines(t *testing.T, path string) int {
+// waitFile waits until path exists: the child signals it has started.
+func waitFile(t *testing.T, path string) {
 	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read heartbeat: %v", err)
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
 	}
-	return strings.Count(string(data), "\n")
+	t.Fatalf("%s did not appear", path)
+}
+
+// waitGone waits until no process has pattern in its command line.
+func waitGone(t *testing.T, pattern string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if exec.Command("pgrep", "-f", pattern).Run() != nil { // exit 1: no match
+			return
+		}
+	}
+	out, _ := exec.Command("pgrep", "-fl", pattern).CombinedOutput()
+	t.Fatalf("processes still running after shutdown:\n%s", out)
 }
 
 // TestShutdown_RejectsNewJobs covers the race where a scheduler firing or
@@ -314,8 +325,9 @@ func TestRunPipeline_LeftFails(t *testing.T) {
 
 func TestRemove_RefusesRunning(t *testing.T) {
 	m := newTestManager(t)
-	j, _ := m.Run(context.Background(), "test", []string{"sh", "-c", "sleep 5"})
-	time.Sleep(50 * time.Millisecond)
+	ready := filepath.Join(t.TempDir(), "ready")
+	j, _ := m.Run(context.Background(), "test", []string{"sh", "-c", "touch " + ready + "; sleep 5"})
+	waitFile(t, ready)
 	if err := m.Remove(j.ID); err == nil {
 		t.Fatalf("Remove on running job should fail")
 	}

@@ -585,3 +585,78 @@ func TestSMBConfValues(t *testing.T) {
 		}
 	}
 }
+
+// TestArgvValidators covers the validators whose values go straight into a
+// zpool/zfs/ssh argv (#235): option injection, path traversal, whitespace
+// and empty input must all be refused.
+func TestArgvValidators(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		valid func(string) bool
+		cases map[string]bool
+	}{
+		{"validRemoteSpec", validRemoteSpec, map[string]bool{
+			"root@backup":                 true,
+			"repl_user@10.0.0.2":          true,
+			"backup@nas.example.org":      true,
+			"-oProxyCommand=sh":           false, // ssh option instead of a host
+			"root@-oProxyCommand=sh":      false,
+			"root@host -oProxyCommand=sh": false,
+			"root@host;id":                false,
+			"root@[::1]":                  false, // IPv6 not supported
+			"root":                        false,
+			"@host":                       false,
+			"root@":                       false,
+			"root@host\n":                 false,
+			"":                            false,
+		}},
+		{"validVdevName", validVdevName, map[string]bool{
+			"sdb":                                true,
+			"/dev/sdb":                           true,
+			"/dev/disk/by-id/ata-WDC_WD40-part1": true,
+			"/dev/gpt/data0":                     true,
+			"12345678901234567890":               true, // guid of a missing device
+			"-f":                                 false,
+			"--force":                            false,
+			"../etc/shadow":                      false,
+			"/dev/../etc/shadow":                 false,
+			"/dev/sdb/..":                        false,
+			"/dev/sd b":                          false,
+			"/dev/sdb;id":                        false,
+			"/dev/sdb\n":                         false,
+			"":                                   false,
+		}},
+		{"validPoolName", validPoolName, map[string]bool{
+			"tank":      true,
+			"backup-2":  true,
+			"tank/data": false,
+			"-tank":     false,
+			"../tank":   false,
+			"1tank":     false,
+			"tank pool": false,
+			"tank\n":    false,
+			"":          false,
+		}},
+		{"validZFSSize", validZFSSize, map[string]bool{
+			"none":                 true,
+			"10G":                  true,
+			"512m":                 true,
+			"1TB":                  true,
+			"1024":                 true,
+			"0":                    false,
+			"-1G":                  false,
+			"1.5G":                 false,
+			"10 G":                 false,
+			"10G\n":                false,
+			"1234567890123456789G": false, // over 18 digits
+			"-o":                   false,
+			"":                     false,
+		}},
+	} {
+		for in, want := range tc.cases {
+			if got := tc.valid(in); got != want {
+				t.Errorf("%s(%q) = %v, want %v", tc.name, in, got, want)
+			}
+		}
+	}
+}

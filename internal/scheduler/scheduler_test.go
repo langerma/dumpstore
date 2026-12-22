@@ -23,10 +23,8 @@ func TestTickFiresMatching(t *testing.T) {
 	// Wait briefly for goroutine.
 	waitFor(t, func() bool { return ran.Load() == 1 })
 
-	s.tick(context.Background(), time.Date(2026, 5, 24, 10, 16, 0, 0, time.UTC))
-	time.Sleep(20 * time.Millisecond)
-	if got := ran.Load(); got != 1 {
-		t.Fatalf("expected 1 run, got %d", got)
+	if started := s.tick(context.Background(), time.Date(2026, 5, 24, 10, 16, 0, 0, time.UTC)); len(started) != 0 {
+		t.Fatalf("minute 16 started %v, want nothing", started)
 	}
 }
 
@@ -47,10 +45,8 @@ func TestTickSkipsOverlappingRun(t *testing.T) {
 	waitFor(t, func() bool { return ran.Load() == 1 })
 
 	// Second tick while the first is still running: must be skipped.
-	s.tick(context.Background(), now.Add(time.Minute))
-	time.Sleep(20 * time.Millisecond)
-	if got := ran.Load(); got != 1 {
-		t.Fatalf("expected overlap to be skipped, got %d runs", got)
+	if started := s.tick(context.Background(), now.Add(time.Minute)); len(started) != 0 {
+		t.Fatalf("overlapping tick started %v, want it skipped", started)
 	}
 
 	// Let the first finish; a subsequent tick should now fire.
@@ -74,10 +70,8 @@ func TestUnregisterStopsFiring(t *testing.T) {
 	waitFor(t, func() bool { return ran.Load() == 1 })
 
 	s.Unregister("t")
-	s.tick(context.Background(), time.Date(2026, 5, 24, 10, 1, 0, 0, time.UTC))
-	time.Sleep(20 * time.Millisecond)
-	if got := ran.Load(); got != 1 {
-		t.Fatalf("expected no further runs after Unregister, got %d", got)
+	if started := s.tick(context.Background(), time.Date(2026, 5, 24, 10, 1, 0, 0, time.UTC)); len(started) != 0 {
+		t.Fatalf("tick after Unregister started %v, want nothing", started)
 	}
 }
 

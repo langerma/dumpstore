@@ -496,7 +496,7 @@ Rewrite the existing blocks of a mounted filesystem via `zfs rewrite` so that up
 - `skip_snapshot_shared` → `-S` (don't duplicate blocks shared with snapshots)
 - `skip_clone_shared` → `-C` (don't duplicate blocks shared via block cloning)
 
-Caveats: `recordsize` changes are **not** applied by rewrite; rewriting blocks shared with snapshots/clones duplicates them (pool usage can increase) unless skipped; rewritten blocks appear as modified in incremental send streams. Volumes are rejected with `400` — rewrite operates through the mounted filesystem. Requires OpenZFS with `zfs rewrite` support (2.3+).
+Caveats: `recordsize` changes are **not** applied by rewrite; rewriting blocks shared with snapshots/clones duplicates them (pool usage can increase) unless skipped; rewritten blocks appear as modified in incremental send streams. Volumes are rejected with `400` — rewrite operates through the mounted filesystem. Requires OpenZFS with `zfs rewrite` support (2.3+). `409` when the installed OpenZFS has no `zfs rewrite` (before 2.3, e.g. Ubuntu 24.04's 2.2) — no job is started.
 
 ### GET /api/v1/datasets/{name}/userspace
 

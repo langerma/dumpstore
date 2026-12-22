@@ -4546,6 +4546,7 @@
     },
     "/api/v1/datasets/{name}/rewrite": {
       "post": {
+        "description": "409 when the installed OpenZFS has no `zfs rewrite` (see capabilities.rewrite in GET /api/v1/system/schema).",
         "operationId": "datasetsRewrite",
         "parameters": [
           {
