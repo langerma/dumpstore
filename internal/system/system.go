@@ -116,14 +116,12 @@ func ListSambaUsers() ([]string, error) {
 	if _, err := exec.LookPath("pdbedit"); err != nil {
 		return nil, ErrSambaNotAvailable
 	}
-	var out bytes.Buffer
-	cmd := exec.Command("pdbedit", "-L")
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
+	out, err := output("pdbedit", "-L")
+	if err != nil {
 		return nil, err
 	}
 	var users []string
-	for _, line := range strings.Split(out.String(), "\n") {
+	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -281,7 +279,7 @@ func linuxIfaceStat(name, stat string) int64 {
 // parseBSDIfaceSpeeds runs a single "ifconfig -a" and returns a map of
 // interface name → link speed in Mbps. Returns nil on error.
 func parseBSDIfaceSpeeds() map[string]int {
-	out, err := exec.Command("ifconfig", "-a").Output()
+	out, err := output("ifconfig", "-a")
 	if err != nil {
 		return nil
 	}
@@ -462,13 +460,8 @@ func loadAverages() (load1, load5, load15 float64) {
 }
 
 func runCmd(name string, args ...string) (string, error) {
-	var buf bytes.Buffer
-	cmd := exec.Command(name, args...)
-	cmd.Stdout = &buf
-	if err := cmd.Run(); err != nil {
-		return "", err
-	}
-	return buf.String(), nil
+	out, err := output(name, args...)
+	return string(out), err
 }
 
 // probeVersion runs cmd with args and returns the first non-empty line of
@@ -478,10 +471,11 @@ func probeVersion(cmd string, args ...string) string {
 		return ""
 	}
 	var out bytes.Buffer
-	c := exec.Command(cmd, args...)
+	c, cancel := command(cmd, args...)
+	defer cancel()
 	c.Stdout = &out
 	c.Stderr = &out
-	c.Run() // ignore exit code — many tools exit non-zero for --version
+	_ = c.Run() // ignore exit code — many tools exit non-zero for --version
 	for _, line := range strings.Split(out.String(), "\n") {
 		line = strings.TrimSpace(line)
 		if line != "" {
@@ -638,12 +632,12 @@ func platformWarnings() []string {
 	if runtime.GOOS == "freebsd" {
 		// #136: userland binaries can be present while the kernel module is not
 		// loaded. -q also matches modules compiled into a custom kernel.
-		if err := exec.Command("kldstat", "-q", "-m", "zfs").Run(); err != nil {
+		if err := run("kldstat", "-q", "-m", "zfs"); err != nil {
 			w = append(w, "ZFS kernel module is not loaded — run 'kldload zfs' or set zfs_enable=YES in rc.conf")
 		}
 
 		// #76: Check zfs_enable in rc.conf — pools won't mount after reboot without it.
-		out, err := exec.Command("sysrc", "-n", "zfs_enable").Output()
+		out, err := output("sysrc", "-n", "zfs_enable")
 		if err != nil || strings.TrimSpace(string(out)) != "YES" {
 			w = append(w, "zfs_enable is not set to YES in rc.conf — ZFS pools will not mount after reboot")
 		}
