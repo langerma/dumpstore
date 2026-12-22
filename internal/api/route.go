@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -101,6 +102,25 @@ func bodyField(t reflect.Type) (reflect.StructField, bool) {
 	return reflect.StructField{}, false
 }
 
+// errNotJSON: a request body sent with a Content-Type other than JSON.
+var errNotJSON = errors.New("request body must be sent as Content-Type: application/json")
+
+// requireJSON refuses a request body that isn't declared as JSON (#219).
+// A cross-site page can only send text/plain, form or multipart bodies
+// without a CORS preflight; requiring application/json means any such
+// request is preflighted, and the preflight fails. An empty body (an
+// optional one left out) needs no Content-Type.
+func requireJSON(r *http.Request) error {
+	if r.ContentLength == 0 {
+		return nil
+	}
+	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mt != "application/json" {
+		return errNotJSON
+	}
+	return nil
+}
+
 // maxBodyBytes caps a JSON request body (#280). The largest legitimate
 // bodies (an SSH key, an ACL entry list, SMB share settings) are a few KiB.
 const maxBodyBytes = 1 << 20
@@ -121,6 +141,8 @@ func typed[Req, Resp any](fn func(context.Context, Req) (Resp, error), status in
 			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 				code = http.StatusRequestEntityTooLarge
 				err = fmt.Errorf("request body larger than %d bytes", maxBodyBytes)
+			} else if errors.Is(err, errNotJSON) {
+				code = http.StatusUnsupportedMediaType
 			}
 			writeError(ctx, w, code, err, nil)
 			return
@@ -158,6 +180,9 @@ func bindRequest(r *http.Request, dst any) error {
 		}
 		fv := v.FieldByIndex(f.Index)
 		if tag, ok := f.Tag.Lookup("body"); ok {
+			if err := requireJSON(r); err != nil {
+				return err
+			}
 			err := decodeJSON(r, fv.Addr().Interface())
 			if tag == "optional" && errors.Is(err, io.EOF) {
 				continue // body:"optional" — an empty body leaves the zero value

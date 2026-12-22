@@ -193,7 +193,9 @@ func main() {
 	mux.Handle("/", http.FileServer(http.Dir(staticDir)))
 
 	authMW := auth.NewMiddleware(cfg, store)
-	handler := logging.RequestLogger(authMW.Wrap(apiHandler.Operations(mux)))
+	// CrossOriginGuard runs before auth: a cross-site write is refused whatever
+	// credentials the browser attached (#219).
+	handler := logging.RequestLogger(auth.CrossOriginGuard(authMW.Wrap(apiHandler.Operations(mux))))
 	if otelx.Enabled() {
 		// Outermost so RequestLogger's context carries the span. Static assets
 		// and the hours-long SSE stream are not worth a span each.

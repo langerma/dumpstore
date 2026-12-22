@@ -74,3 +74,46 @@ func waitFor(t *testing.T, cond func() bool, what string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// TestTypedAdapterRequiresJSONBody covers #219: a body declared as anything
+// but JSON is refused with 415, so a cross-site page can't send one without
+// a CORS preflight (which fails). An absent optional body needs no header.
+func TestTypedAdapterRequiresJSONBody(t *testing.T) {
+	type req struct {
+		Body struct {
+			Key string `json:"key"`
+		} `body:""`
+	}
+	mux := http.NewServeMux()
+	mux.Handle("POST /x", typed(func(_ context.Context, _ req) (struct{}, error) { return struct{}{}, nil }, 0))
+	for ct, want := range map[string]int{
+		"application/json":                  http.StatusOK,
+		"application/json; charset=utf-8":   http.StatusOK,
+		"text/plain":                        http.StatusUnsupportedMediaType,
+		"application/x-www-form-urlencoded": http.StatusUnsupportedMediaType,
+		"multipart/form-data; boundary=x":   http.StatusUnsupportedMediaType,
+		"":                                  http.StatusUnsupportedMediaType,
+	} {
+		r := httptest.NewRequest("POST", "/x", strings.NewReader(`{"key":"v"}`))
+		if ct != "" {
+			r.Header.Set("Content-Type", ct)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("Content-Type %q: %d %q, want %d", ct, w.Code, w.Body.String(), want)
+		}
+	}
+
+	type opt struct {
+		Body struct {
+			Key string `json:"key"`
+		} `body:"optional"`
+	}
+	mux.Handle("POST /opt", typed(func(_ context.Context, _ opt) (struct{}, error) { return struct{}{}, nil }, 0))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/opt", nil))
+	if w.Code != http.StatusOK {
+		t.Errorf("empty optional body without Content-Type: %d %q, want 200", w.Code, w.Body.String())
+	}
+}

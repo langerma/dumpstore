@@ -269,3 +269,42 @@ func TestRequestBodyLimit(t *testing.T) {
 	apiStatus(t, http.StatusRequestEntityTooLarge, "POST", "/api/v1/groups",
 		map[string]string{"groupname": strings.Repeat("g", 2<<20)})
 }
+
+// TestCrossSiteWriteRefused covers #219: with a valid session, a write the
+// browser marks cross-site is refused (403) and has no effect, and a body
+// a page could send without a CORS preflight (text/plain) gets 415.
+func TestCrossSiteWriteRefused(t *testing.T) {
+	login(t)
+	const group = "itest-csrf"
+	removeGroupInVM(group)
+	t.Cleanup(func() { removeGroupInVM(group) })
+
+	send := func(contentType string, headers map[string]string) int {
+		t.Helper()
+		req, err := http.NewRequest("POST", baseURL+"/api/v1/groups", strings.NewReader(`{"groupname":"`+group+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", contentType)
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := send("application/json", map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}); code != http.StatusForbidden {
+		t.Errorf("cross-site write: %d, want 403", code)
+	}
+	if code := send("text/plain", nil); code != http.StatusUnsupportedMediaType {
+		t.Errorf("text/plain body: %d, want 415", code)
+	}
+	// Exit status, not output: FreeBSD's `pw groupshow` names the group in
+	// its "unknown group" error.
+	if _, err := vmExecErr("getent group " + group + " >/dev/null 2>&1 || pw groupshow " + group + " >/dev/null 2>&1"); err == nil {
+		t.Fatalf("refused requests created group %s", group)
+	}
+}
