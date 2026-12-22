@@ -199,13 +199,17 @@ func TestSMBWriteWhileStopped(t *testing.T) {
 	stop := "systemctl stop smbd nmbd"
 	running := "systemctl is-active --quiet smbd"
 	if _, err := vmExecErr("command -v systemctl"); err != nil {
-		stop = "service samba_server stop || service samba_server onestop"
-		running = "service samba_server status"
+		// onestop works whether or not samba_server is enabled in rc.conf
+		// (a plain stop of a disabled one prints "Cannot 'stop'" and exits
+		// 0), and exits 1 for the never-running winbindd. status/onestatus
+		// can't tell either: pgrep can (#229).
+		stop = "service samba_server onestop >/dev/null 2>&1; true"
+		running = "pgrep -x smbd >/dev/null"
 	}
 	// Leave Samba running for whatever runs next, whatever happens here.
 	t.Cleanup(func() {
 		if _, err := vmExecErr(running); err != nil {
-			_, _ = vmExecErr("systemctl start smbd nmbd 2>/dev/null || service samba_server start || service samba_server onestart")
+			_, _ = vmExecErr("systemctl start smbd nmbd 2>/dev/null || { service samba_server start 2>&1 | grep -q Cannot && service samba_server onestart; }; true")
 		}
 	})
 

@@ -1252,7 +1252,7 @@ Control a service. Valid actions: `start`, `stop`, `restart`, `enable`, `disable
 
 Returns Ansible task steps. `409` if the service is not installed on this host.
 
-On FreeBSD, rc.d only starts and stops services enabled in `rc.conf` (#229): `stop` uses `onestop` and is a no-op for a service that isn't running, like `systemctl stop`; `start`/`restart` of a disabled service fail with "… is disabled in rc.conf. Enable it first" rather than using `onestart`, which for `samba_server` would also start winbindd.
+On FreeBSD, rc.d only starts and stops services enabled in `rc.conf` (#229). `stop` uses `onestop`, so it works for a disabled service and succeeds for one that isn't running, like `systemctl stop`. `start`/`restart` of a disabled service fail with rc.d's own "Cannot 'start' X. Set X_enable to YES…" — rc.d exits 0 there, so this used to be reported as a success while nothing started. Enable the service first; `onestart` is deliberately not used, since for `samba_server` it would also start winbindd.
 
 ---
 
