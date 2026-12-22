@@ -88,7 +88,6 @@
 
 | Bug                                                                                         | Priority | Issue                                                   | Notes                                                                                                   |
 |---------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
-| Three post-write refreshes bypass `refetch()` | Medium | [#278](https://github.com/langerma/dumpstore/issues/278) | Transient GET failure blanks Time Machine shares / Samba users; `autoSnapshot` mutated without `storeSet` |
 | No CSRF protection beyond `SameSite=Strict` | Medium | [#219](https://github.com/langerma/dumpstore/issues/219) | No Origin or Content-Type check on writes |
 | Scrub schedules ineffective on Debian/Ubuntu, "all pools" after removal on FreeBSD | Medium | [#223](https://github.com/langerma/dumpstore/issues/223) | Also patches shared OS files (ownership violation) |
 | Autosnap retention untested, upstream `true` values ignored after takeover | Medium | [#224](https://github.com/langerma/dumpstore/issues/224) | Fragile property read |
@@ -98,7 +97,6 @@
 | Let's Encrypt certificates cannot be renewed from dumpstore | Medium | [#190](https://github.com/langerma/dumpstore/issues/190) | ACME settings not persisted; TLS-ALPN-01 needs port 443; no timer; cert loaded once |
 | Same-host proxy: `trusted_proxies: ["127.0.0.1/32"]` trusts every local user's `X-Remote-User` | Medium | [#212](https://github.com/langerma/dumpstore/issues/212) | Any local process can impersonate the admin; fixed by socket-scoped trust in #212. Until then: proxy on another host, or no shared shell access |
 | Security hardening batch (Dec 2026 review) | Medium | [#280](https://github.com/langerma/dumpstore/issues/280) | Proxy-aware rate limit and Secure cookie, server timeouts, redirect Host, `/metrics` exposure, body size limit, SSE topic leak, `esc()` quotes, clone 404 |
-| `make dev` ansible stub emits a format the runner can't parse | Low | [#279](https://github.com/langerma/dumpstore/issues/279) | Blank op-log steps in dev mode; stale comment in `dev/bin/ansible-playbook` |
 | Jobs/replication robustness batch (Dec 2026 review) | Low | [#281](https://github.com/langerma/dumpstore/issues/281) | Deleted-job resurrection, operations retention off-by-one, interrupted run record, `AppendRun` rollback |
 | Playbook & runner polish batch (Dec 2026 review) | Low | [#282](https://github.com/langerma/dumpstore/issues/282) | Tautological `changed_when`, `gather_facts: true`, `smb_init.yml` assert, dead `RunAndGetStdout` |
 | Frontend polish batch (Dec 2026 review) | Low | [#285](https://github.com/langerma/dumpstore/issues/285) | Undeclared `jobs` state key, scrub-mode vocabulary, classes without CSS, logout error handling, drawer "Owner" row, stale shell option |

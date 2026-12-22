@@ -126,18 +126,9 @@ document.getElementById('newUserForm').addEventListener('submit', async e => {
   try {
     const result = await op.api('POST', v1`/users`, { username, shell, uid, group, groups, password, create_group: createGroup, smb_user });
     op.done(`User created: ${username}`, result.tasks, null);
-    const fresh = await refetch(Promise.all([
-      api('GET', v1`/users`),
-      api('GET', v1`/smb/users`).catch(() => null),
-    ]));
-    if (fresh) {
-      const [users, smbData] = fresh;
-      storeBatch(() => {
-        storeSet('users', users || []);
-        storeSet('sambaAvailable', smbData?.available ?? false);
-        storeSet('sambaUsers', smbData?.users || []);
-      });
-    }
+    const users = await refetch(api('GET', v1`/users`));
+    if (users !== undefined) storeSet('users', users || []);
+    await refreshSambaUsers();
   } catch (err) {
     op.done('User creation failed', err.tasks, err.message);
   }
@@ -602,8 +593,10 @@ async function deleteTimeMachineShare(name) {
   try {
     const result = await op.api('DELETE', v1`/smb/timemachine/${name}`);
     op.done(`Time Machine share deleted: ${name}`, result.tasks, null);
-    const shares = await api('GET', v1`/smb/timemachine`).catch(() => []);
-    storeSet('timeMachineShares', shares || []);
+    // A failed refresh keeps the list; it used to blank it until the next
+    // safety-net poll — no SSE topic covers Time Machine shares (#278).
+    const shares = await refetch(api('GET', v1`/smb/timemachine`));
+    if (shares !== undefined) storeSet('timeMachineShares', shares || []);
   } catch (err) {
     op.done(`Failed to delete Time Machine share: ${name}`, err.tasks, err.message);
   }
@@ -786,15 +779,24 @@ document.getElementById('addSmbUserForm').addEventListener('submit', async e => 
   try {
     const result = await op.api('PUT', v1`/smb/users/${username}`, { password });
     op.done(`SMB access added: ${username}`, result.tasks, null);
-    const smbData = await api('GET', v1`/smb/users`).catch(() => null);
-    storeBatch(() => {
-      storeSet('sambaAvailable', smbData?.available ?? false);
-      storeSet('sambaUsers', smbData?.users || []);
-    });
+    await refreshSambaUsers();
   } catch (err) {
     op.done(`Failed to add SMB access: ${username}`, err.tasks, err.message);
   }
 });
+
+// refreshSambaUsers re-reads the Samba user list after a write. A missing
+// Samba answers 200 {available:false}, so a failed GET is transient: keep
+// the last known state instead of flipping the tab to "Samba not available"
+// with an empty list (#278).
+async function refreshSambaUsers() {
+  const smbData = await refetch(api('GET', v1`/smb/users`));
+  if (smbData === undefined) return;
+  storeBatch(() => {
+    storeSet('sambaAvailable', smbData?.available ?? false);
+    storeSet('sambaUsers', smbData?.users || []);
+  });
+}
 
 // ── Remove SMB User dialog ────────────────────────────────────────────────────
 const removeSmbUserDialog = document.getElementById('removeSmbUserDialog');
@@ -815,11 +817,7 @@ document.getElementById('removeSmbUserConfirmBtn').addEventListener('click', asy
   try {
     const result = await op.api('DELETE', v1`/smb/users/${username}`);
     op.done(`SMB access removed: ${username}`, result.tasks, null);
-    const smbData = await api('GET', v1`/smb/users`).catch(() => null);
-    storeBatch(() => {
-      storeSet('sambaAvailable', smbData?.available ?? false);
-      storeSet('sambaUsers', smbData?.users || []);
-    });
+    await refreshSambaUsers();
   } catch (err) {
     op.done(`Failed to remove SMB access: ${username}`, err.tasks, err.message);
   }

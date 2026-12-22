@@ -1,39 +1,62 @@
 #!/usr/bin/env bash
-# Mock ansible-playbook for local dev — returns ANSIBLE_STDOUT_CALLBACK=json-shaped output.
-# The runner extracts the first '{' in stdout and parses the JSON, so any leading text is fine.
+# Mock ansible-playbook for `make dev` (#279). Emits what the real one emits
+# through dumpstore's ndjson callback (playbooks/callback_plugins/ndjson.py):
+# one JSON object per task, one per line — the format internal/ansible/runner.go
+# parses. Task names are read from the playbook being run, so the op-log shows
+# the same steps as on a real host and never drifts from playbooks/.
+#
+#   make dev                       # every task ok/changed, exit 0
+#   DEV_ANSIBLE=ignored make dev   # second task "ignored" (failed under ignore_errors)
+#   DEV_ANSIBLE=fail make dev      # last task "failed", exit 2
+#
+# TestDevAnsibleStub (internal/ansible) runs this script through the real
+# runner, so a format change on either side fails the build.
+set -u
 
-# Identify which playbook is being run (the *.yml argument)
-PLAYBOOK=""
+# The playbook is the .yml argument; "@<file>.yml" is the --extra-vars file.
+playbook=""
 for arg in "$@"; do
-  [[ "$arg" == *.yml ]] && PLAYBOOK=$(basename "$arg" .yml)
+  case "$arg" in
+    @*) ;;
+    *.yml) playbook="$arg" ;;
+  esac
 done
 
-ok_task() {
-  # $1 = task name, $2 = msg
-  printf '{"task":{"name":"%s","id":"aaa1"},"hosts":{"localhost":{"changed":false,"failed":false,"msg":"%s","rc":0,"stdout":"","stderr":"","stdout_lines":[]}}}'  "$1" "$2"
+# Task names: indented "- name:" lines (the play's own name sits at column 0),
+# without a trailing YAML comment or quotes.
+names=()
+if [ -n "$playbook" ] && [ -f "$playbook" ]; then
+  while IFS= read -r line; do
+    names+=("$line")
+  done < <(sed -n 's/^[[:space:]][[:space:]]*- name:[[:space:]]*//p' "$playbook" |
+    sed -e 's/[[:space:]][[:space:]]*#.*$//' -e 's/^"\(.*\)"$/\1/')
+fi
+[ ${#names[@]} -eq 0 ] && names=("run")
+
+emit() { # name status msg
+  local n=${1//\\/\\\\} m=${3//\\/\\\\}
+  n=${n//\"/\\\"}
+  m=${m//\"/\\\"}
+  printf '{"task":"%s","status":"%s","msg":"%s","stdout":""}\n' "$n" "$2" "$m"
+  sleep "${DEV_ANSIBLE_STEP_DELAY:-0.15}" # let the op-log stream visibly
 }
 
-changed_task() {
-  # $1 = task name
-  printf '{"task":{"name":"%s","id":"aaa2"},"hosts":{"localhost":{"changed":true,"failed":false,"msg":"","rc":0,"stdout":"","stderr":"","stdout_lines":[]}}}'  "$1"
-}
-
-case "$PLAYBOOK" in
-  zfs_dataset_create)
-    TASKS="$(ok_task "validate input" "All assertions passed"),$(changed_task "create dataset")"
-    ;;
-  zfs_dataset_destroy)
-    TASKS="$(ok_task "validate input" "All assertions passed"),$(changed_task "destroy dataset")"
-    ;;
-  zfs_snapshot_create)
-    TASKS="$(ok_task "validate input" "All assertions passed"),$(changed_task "create snapshot")"
-    ;;
-  zfs_snapshot_destroy)
-    TASKS="$(ok_task "validate input" "All assertions passed"),$(changed_task "destroy snapshot")"
-    ;;
-  *)
-    TASKS="$(changed_task "run")"
-    ;;
-esac
-
-printf '{"plays":[{"play":{"name":"mock","id":"bbb1"},"tasks":[%s]}],"stats":{"localhost":{"failures":0,"unreachable":0,"ok":2,"changed":1,"skipped":0,"rescued":0,"ignored":0}}}\n' "$TASKS"
+mode=${DEV_ANSIBLE:-}
+last=$((${#names[@]} - 1))
+for i in "${!names[@]}"; do
+  name=${names[$i]}
+  status=changed
+  msg=""
+  case "$name" in
+    [Aa]ssert* | *[Vv]alidate*) status=ok msg="All assertions passed" ;;
+  esac
+  if [ "$mode" = ignored ] && [ "$i" -eq 1 ]; then
+    status=ignored msg="dev stub: simulated tolerated failure"
+  fi
+  if [ "$mode" = fail ] && [ "$i" -eq "$last" ]; then
+    emit "$name" failed "dev stub: simulated failure"
+    exit 2
+  fi
+  emit "$name" "$status" "$msg"
+done
+exit 0

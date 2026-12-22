@@ -130,7 +130,7 @@ The [wiki](https://github.com/langerma/dumpstore/wiki) holds the details:
 ## Development
 
 ```bash
-make dev                 # run the UI against fake zfs/zpool/ansible stubs (macOS, no ZFS needed)
+make dev                 # run the UI against fake zfs/zpool/ansible stubs on 127.0.0.1:8090 (macOS, no ZFS or root needed; first run asks for a dev password)
 
 make vm-linux-start      # Ubuntu 24.04 VM with ZFS via Lima, port 8080 (FreeBSD 15: vm-freebsd-*, port 8081)
 make vm-linux-deploy     # build and install the current tree in the VM (login admin / admin)

@@ -44,6 +44,7 @@ func main() {
 		debug       = flag.Bool("debug", false, "Enable debug log level")
 		showVersion = flag.Bool("version", false, "Print version and exit")
 		configPath  = flag.String("config", platform.ConfigDir(runtime.GOOS)+"/dumpstore.conf", "Config file path")
+		stateDir    = flag.String("state-dir", platform.StateDir(runtime.GOOS), "State directory (job records, replication tasks); `make dev` points it into the repo")
 		setPassword = flag.Bool("set-password", false, "Set admin password and exit")
 		logStdout   = flag.Bool("log-stdout", true, "Write logs to stdout (journald/logfile); disable when shipping logs via OTLP only")
 		tlsFlag     = flag.Bool("tls", false, "Enable HTTPS (requires tls_cert_path and tls_key_path in config)")
@@ -138,7 +139,7 @@ func main() {
 	defer cancel()
 	broker.StartPoller(ctx, b)
 
-	jobMgr, err := jobs.NewManager(platform.StateDir(runtime.GOOS), func(j jobs.Job) {
+	jobMgr, err := jobs.NewManager(*stateDir, func(j jobs.Job) {
 		b.PublishNoCache("jobs.update", j)
 	})
 	if err != nil {
@@ -147,7 +148,7 @@ func main() {
 	}
 
 	sched := scheduler.New()
-	replStore, err := replication.NewStore(platform.StateDir(runtime.GOOS))
+	replStore, err := replication.NewStore(*stateDir)
 	if err != nil {
 		slog.Error("failed to initialise replication store", "err", err)
 		os.Exit(1)

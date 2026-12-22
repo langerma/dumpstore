@@ -250,9 +250,22 @@ ci-freebsd: vm-freebsd-start vm-freebsd-verify vm-freebsd-deploy
 
 # Run locally on macOS (or any machine without ZFS/Ansible).
 # Fake CLI stubs in dev/bin/ intercept zfs, zpool, and ansible-playbook.
+# make dev keeps its config and state in .cache/dev/, so it runs without root
+# (the default state dir is /var/lib/dumpstore). The first run asks for a
+# password for the dev UI. Port 8090: the Lima VMs forward 8080 and 8081.
+# DEV_ANSIBLE=ignored|fail makes the ansible-playbook stub report an ignored
+# or a failed step (see dev/bin/ansible-playbook) (#279).
+DEV_PORT ?= 8090
+DEV_DIR  := $(CURDIR)/.cache/dev
 dev:
 	chmod +x dev/bin/*
-	PATH="$(CURDIR)/dev/bin:$$PATH" go run . -dir $(CURDIR) -debug
+	@mkdir -p $(DEV_DIR)
+	@[ -f $(DEV_DIR)/dumpstore.conf ] || { \
+	  echo "Set a password for the dev UI (user admin, stored in .cache/dev/dumpstore.conf):"; \
+	  go run . --set-password --config $(DEV_DIR)/dumpstore.conf; }
+	@echo "==> dev UI on http://127.0.0.1:$(DEV_PORT)"
+	PATH="$(CURDIR)/dev/bin:$$PATH" go run . -dir $(CURDIR) -debug -addr 127.0.0.1:$(DEV_PORT) \
+	  -config $(DEV_DIR)/dumpstore.conf -state-dir $(DEV_DIR)/state
 
 clean:
 	rm -f $(BINARY)
