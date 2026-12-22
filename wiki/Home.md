@@ -12,7 +12,7 @@ dumpstore **manages** ZFS and sharing (SMB, NFS, iSCSI, wsdd, and the local user
 
 **Pools & disks**
 - Pool overview: health, capacity, fragmentation, dedup ratio, live I/O and the vdev tree
-- Create, import and export pools; give every disk a role at create time (data, special, dedup, log, cache, spare) or add those vdevs later
+- Create, import and export pools; give every disk a role at create time (data, special, dedup, log, cache, spare) or add those vdevs later; disks the OS uses are never offered
 - Replace, offline and online disks with resilver progress; S.M.A.R.T. health per drive
 - Start and cancel scrubs, and schedule them per pool with cron; the OS's own scrub job is shown, never edited
 

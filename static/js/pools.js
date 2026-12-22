@@ -328,6 +328,21 @@ function _trackResilver(pool, resilver) {
 // ── Device actions (replace / offline / online) ───────────────────────────────
 let _replaceCtx = { pool: '', old: '' };
 
+// Disks a picker offers: not in a pool and not used by the OS (#320).
+function freeDevices(devs) {
+  return (devs || []).filter(d => !d.in_use_by && !d.system_use);
+}
+
+// A note naming the disks held back because the OS uses them (mounted,
+// swap, LVM, …), so a missing disk isn't a mystery. Pool members are left
+// out: the pool card already shows them.
+function systemUseNote(devs) {
+  const held = (devs || []).filter(d => !d.in_use_by && d.system_use);
+  if (!held.length) return '';
+  return `<span class="field-note">Not offered, in use by the system: ${
+    held.map(d => `${esc(d.path)} (${esc(d.system_use)})`).join('; ')}</span>`;
+}
+
 async function openReplaceDeviceDialog(pool, oldDev) {
   _replaceCtx = { pool, old: oldDev };
   document.getElementById('replaceDevicePool').textContent = pool;
@@ -335,10 +350,13 @@ async function openReplaceDeviceDialog(pool, oldDev) {
   document.getElementById('replaceDeviceManual').value = '';
   const sel = document.getElementById('replaceDeviceNew');
   sel.innerHTML = '<option value="">Loading devices&hellip;</option>';
+  const note = document.getElementById('replaceDeviceSystemNote');
+  note.innerHTML = '';
   document.getElementById('replaceDeviceDialog').showModal();
   try {
     const devs = await api('GET', v1`/devices`);
-    const free = (devs || []).filter(d => !d.in_use_by);
+    const free = freeDevices(devs);
+    note.innerHTML = systemUseNote(devs);
     sel.innerHTML = free.length
       ? '<option value="">— select a device —</option>' + free.map(d =>
           `<option value="${esc(d.path)}">${esc(d.path)} · ${fmtBytes(d.size_bytes)}${d.model ? ' · ' + esc(d.model) : ''}</option>`).join('')
@@ -417,14 +435,14 @@ async function openCreatePoolDialog() {
   document.getElementById('createPoolDialog').showModal();
   try {
     const devs = await api('GET', v1`/devices`);
-    const free = (devs || []).filter(d => !d.in_use_by);
-    picker.innerHTML = free.length
+    const free = freeDevices(devs);
+    picker.innerHTML = (free.length
       ? free.map(d => `
           <label class="checkbox-label">
             <select class="create-pool-role" data-device="${esc(d.path)}">${_createPoolRoleOptions}</select>
             <span class="mono">${esc(d.path)}</span> · ${fmtBytes(d.size_bytes)}${d.model ? ' · ' + esc(d.model) : ''}
           </label>`).join('')
-      : '<div class="loading">No unused devices found.</div>';
+      : '<div class="loading">No unused devices found.</div>') + systemUseNote(devs);
   } catch (err) {
     picker.innerHTML = '<div class="loading">Failed to list devices.</div>';
   }
@@ -597,14 +615,14 @@ async function openExpandPoolDialog(pool) {
   document.getElementById('expandPoolDialog').showModal();
   try {
     const devs = await api('GET', v1`/devices`);
-    const free = (devs || []).filter(d => !d.in_use_by);
-    picker.innerHTML = free.length
+    const free = freeDevices(devs);
+    picker.innerHTML = (free.length
       ? free.map(d => `
           <label class="checkbox-label">
             <input type="checkbox" class="expand-pool-dev" value="${esc(d.path)}">
             <span class="mono">${esc(d.path)}</span> · ${fmtBytes(d.size_bytes)}${d.model ? ' · ' + esc(d.model) : ''}
           </label>`).join('')
-      : '<div class="loading">No unused devices found.</div>';
+      : '<div class="loading">No unused devices found.</div>') + systemUseNote(devs);
   } catch (err) {
     picker.innerHTML = '<div class="loading">Failed to list devices.</div>';
   }

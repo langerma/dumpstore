@@ -1,6 +1,8 @@
 package blockdev
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -129,5 +131,131 @@ func TestParseGeomDiskListSkipsOptical(t *testing.T) {
 	devs := parseGeomDiskList("Geom name: vtbd0\nMediasize: 1024 (1K)\n\nGeom name: cd0\nMediasize: 2048 (2K)\n\nGeom name: vtbd1\n")
 	if len(devs) != 2 || devs[0].Name != "vtbd0" || devs[1].Name != "vtbd1" {
 		t.Fatalf("devs = %+v", devs)
+	}
+}
+
+// Recorded on the Linux dev VM (Ubuntu 24.04, #320): vda holds /, /boot
+// and /boot/efi; vdb is a pool member; swap was enabled on vdc and an LVM
+// volume created on vdd to capture their real output.
+const linuxMountinfo = `32 1 253:1 / / rw,relatime shared:1 - ext4 /dev/vda1 rw,discard,errors=remount-ro,commit=30
+48 32 259:0 / /boot rw,relatime shared:30 - ext4 /dev/vda16 rw
+50 48 253:15 / /boot/efi rw,relatime shared:47 - vfat /dev/vda15 rw,fmask=0077,dmask=0077,codepage=437,iocharset=iso8859-1,shortname=mixed,errors=remount-ro
+67 32 11:0 / /mnt/lima-cidata ro,relatime shared:306 - iso9660 /dev/sr0 ro,nojoliet,overriderockperm,check=s,map=n,blocksize=2048,uid=0,dmode=700,fmode=700,iocharset=utf8
+360 32 0:53 / /tank rw,relatime shared:308 - zfs tank rw,xattr,noacl,casesensitive
+383 360 0:54 / /tank/data rw,relatime shared:354 - zfs tank/data rw,xattr,noacl,casesensitive
+`
+
+const linuxSwaps = `Filename				Type		Size		Used		Priority
+/dev/vdc                                partition	1048572		0		-2
+`
+
+// fakeSysfs builds the /sys/block layout of the recorded VM under a temp dir.
+func fakeSysfs(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	write := func(rel, content string) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mkdir := func(rel string) {
+		if err := os.MkdirAll(filepath.Join(root, rel), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for disk, nodes := range map[string]map[string]string{
+		"vda": {"vda": "253:0", "vda1": "253:1", "vda15": "253:15", "vda16": "259:0"},
+		"vdb": {"vdb": "253:16", "vdb1": "253:17", "vdb9": "253:25"},
+		"vdc": {"vdc": "253:32"},
+		"vdd": {"vdd": "253:48"},
+		"vde": {"vde": "253:64"},
+		"sr0": {"sr0": "11:0"},
+	} {
+		for node, dev := range nodes {
+			dir := filepath.Join("block", disk)
+			if node != disk {
+				dir = filepath.Join(dir, node)
+			}
+			write(filepath.Join(dir, "dev"), dev)
+			mkdir(filepath.Join(dir, "holders"))
+		}
+	}
+	mkdir("block/vdd/holders/dm-0")
+	write("block/dm-0/dev", "252:0")
+	write("block/dm-0/dm/name", "demovg-lv")
+	return root
+}
+
+func TestLinuxSystemUse(t *testing.T) {
+	got := linuxSystemUse(fakeSysfs(t), linuxMountinfo, linuxSwaps)
+	want := map[string][]string{
+		"vda": {"mounted at /, /boot, /boot/efi"},
+		"vdc": {"swap"},
+		"vdd": {"held by demovg-lv"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("linuxSystemUse = %v, want %v", got, want)
+	}
+}
+
+func TestParseMountinfoUnescapes(t *testing.T) {
+	m := parseMountinfo(`40 32 8:1 / /mnt/my\040disk rw - ext4 /dev/sda1 rw` + "\n")
+	if got := m["8:1"]; len(got) != 1 || got[0] != "/mnt/my disk" {
+		t.Errorf("mount points = %q, want [/mnt/my disk]", got)
+	}
+}
+
+// Recorded on the FreeBSD 15.0 dev VM (#320): vtbd0 holds the EFI
+// partition, swap and the zroot pool; vtbd1 is a pool member.
+const geomTree = `Geom                                             Class      Provider
+vtbd0                                            DISK       vtbd0
+  vtbd0                                          DEV       
+  vtbd0                                          PART       vtbd0p1
+    vtbd0p1                                      DEV       
+    vtbd0p1                                      LABEL      gpt/efiboot0
+      gpt/efiboot0                               DEV       
+      msdosfs.gpt/efiboot0                       VFS       
+  vtbd0                                          PART       vtbd0p2
+    vtbd0p2                                      DEV       
+    vtbd0p2                                      LABEL      gpt/swapfs
+      gpt/swapfs                                 DEV       
+      swap                                       SWAP      
+  vtbd0                                          PART       vtbd0s3
+    vtbd0s3                                      DEV       
+    vtbd0s3                                      LABEL      gpt/config-drive
+      gpt/config-drive                           DEV       
+    vtbd0s3                                      LABEL      gptid/0976eeda-cc1b-11f0-17a5-d14fff7c5968
+      gptid/0976eeda-cc1b-11f0-17a5-d14fff7c5968 DEV       
+  vtbd0                                          PART       vtbd0p4
+    vtbd0p4                                      DEV       
+    zfs::vdev                                    ZFS::VDEV 
+vtbd1                                            DISK       vtbd1
+  vtbd1                                          DEV       
+  zfs::vdev                                      ZFS::VDEV 
+vtbd2                                            DISK       vtbd2
+  vtbd2                                          DEV       
+cd0                                              DISK       cd0
+  cd0                                            DEV       
+  cd0                                            LABEL      iso9660/CIDATA
+    iso9660/CIDATA                               DEV       
+    cd9660.iso9660/CIDATA                        VFS       
+`
+
+func TestParseGeomTree(t *testing.T) {
+	got := parseGeomTree(geomTree)
+	want := map[string][]string{
+		"vtbd0": {"mounted msdosfs on gpt/efiboot0", "swap"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("parseGeomTree = %v, want %v", got, want)
+	}
+	// A class that isn't layout plumbing (geli here) counts as system use.
+	eli := "Geom  Class  Provider\nada1  DISK  ada1\n  ada1  DEV\n  ada1.eli  ELI  ada1.eli\n"
+	if got := parseGeomTree(eli); !reflect.DeepEqual(got["ada1"], []string{"used by GEOM ELI"}) {
+		t.Errorf("geli disk: %v", got)
 	}
 }
