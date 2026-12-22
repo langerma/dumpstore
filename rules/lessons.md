@@ -137,3 +137,13 @@ A quick `grep -n '<id>' static/index.html` and `grep -n 'function <cb>' static/a
 2. On FreeBSD, don't trust rc.d's exit code or `onestatus`: check the output for "Cannot '…'", and use `pgrep` to ask whether a daemon runs.
 3. Surface a command's own message with a separate `fail` task: with `failed_when`, ansible-core reports only "failed_when evaluated to True".
 4. A newly installed package's state counts too: #230's CHAP login test read the open-iscsi initiator name, which the long-lived VM had and CI's fresh install doesn't (Ubuntu ships `GenerateName=yes`). Tests set the state they need (and restore it) instead of reading what the VM happens to have.
+
+## 14. Hardware-facing tool behaviour needs real output, not the man page and a stub
+
+**Mistake:** #236 passed each `smartctl --scan` device type back as `-d <type>`, so RAID-controller members could be read individually. The unit tests used a stub that returned whatever fixtures I wrote, and the VMs' virtio disks have no SMART data, so everything was green. On real hardware every Linux SATA disk came back from `--scan` as `scsi` (plain `--scan` guesses the type from the device name; only `--scan-open` probes), and `-d scsi` read the disks through the SCSI layer: protocol SCSI, no model, temperature or power-on hours, no health verdict. A cached old `pools.js` then turned the resulting `passed: null` into FAILED (fixed in #308).
+
+**Rule:**
+1. Before changing how dumpstore calls a tool whose output depends on hardware (smartctl, `geom`, `/sys/block`, `zpool` device paths), get real output from a real machine for the affected case: run it there, or ask the user for it. The man page and a stub fixture written from my own assumption prove nothing.
+2. Record that real output as the test fixture, so the test checks the hardware's behaviour, not mine.
+3. Keep the old, proven call as the default and narrow the new behaviour to the case that needs it (here: `-d` only for controller types).
+4. An API change that alters a field's meaning (`passed` became nullable) ships with the UI that reads it — static files must be revalidated (`Cache-Control: no-cache`), or old JS meets the new API.
