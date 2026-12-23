@@ -105,6 +105,9 @@ Every row carries a **Scope** verdict from the [manage-vs-integrate boundary](AG
 | ZFS native encryption              | Low      | manage | [#20](https://github.com/langerma/dumpstore/issues/20) | Load/unload keys, keystatus display |
 | OTEL ZFS read-path spans           | Low      | integrate | [#167](https://github.com/langerma/dumpstore/issues/167) | Child spans for `internal/zfs` read commands; needs ctx threaded through read helpers. Split out of #49 |
 | Frontend split | Low | internal | [#318](https://github.com/langerma/dumpstore/issues/318) | Move dialogs out of `index.html`; split `pools.js` and `users.js` |
+| API tokens (bearer)                | Medium   | internal | [#337](https://github.com/langerma/dumpstore/issues/337) | Hashed, scoped (read-only / full), revocable tokens with an audit trail; `bearer` in the spec's `securitySchemes`. Prerequisite for a CLI or generated clients |
+| Job links for `202` responses      | Low      | internal | [#338](https://github.com/langerma/dumpstore/issues/338) | `Location` header and OpenAPI `links` from send / rewrite / replication run to `jobs.get`; terminal job statuses documented |
+| Op-log recovery as a spec pattern  | Low      | internal | [#339](https://github.com/langerma/dumpstore/issues/339) | `X-Operation-ID` request header and `links` to `operations.get` documented, so clients can follow a write's steps and recover its result |
 
 ---
 
