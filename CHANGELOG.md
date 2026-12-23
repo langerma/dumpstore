@@ -6,6 +6,7 @@ All notable changes to this project will be documented here.
 
 ### Fixed
 
+- Replication: releasing the holds an interrupted run left behind takes at most three `zfs` calls per 100 held snapshots at startup, instead of one `zfs release -r` per replication snapshot, held or not (#316). Holds with another tag are untouched, and the logged count is the number actually released (it counted every replication snapshot).
 - Replication: destination pruning is task-scoped like the source (#221 applies on the target side too) — a task sharing its destination with another task can no longer destroy that task's newest snapshot (its incremental base), and the snapshot just received is never destroyed.
 - Jobs: pipeline failures record the real exit code instead of -1 (the pipeline wrapper hid `*exec.ExitError` from the type assertion), and a transfer that completed during the shutdown grace window keeps its success status instead of being recorded as `interrupted` — replication no longer discards a fully sent snapshot whose transfer succeeded.
 - Replication: the task list carries each task's latest run, so *Last run* no longer says "never" after successful runs (#321). The list used to strip `last_runs` entirely while the tab read it from there; full history stays at `/history`.

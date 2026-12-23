@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -132,31 +133,69 @@ func (r *Runner) LoadAndRegisterAll() error {
 	return nil
 }
 
-// releaseOrphanedHolds scans every dumpstore-repl-* snapshot on the host and
-// drops the dumpstore-repl hold tag if present. Without this, a snapshot left
-// held by a crashed run cannot be destroyed by the user from the UI
-// (`zfs destroy` reports "dataset is busy") and accumulates indefinitely.
+// releaseOrphanedHolds drops the dumpstore-repl hold from every snapshot that
+// still carries it after a run was interrupted (service crash, OS reboot,
+// kill -9) between `zfs hold` and the matching `zfs release` in afterJob.
+// Without this, such a snapshot cannot be destroyed from the UI (`zfs
+// destroy` reports "dataset is busy") and accumulates indefinitely.
+//
+// It used to run one `zfs release -r` per dumpstore-repl snapshot, almost
+// all of them unheld (#316). Now: one listing with userrefs, one `zfs holds`
+// for the replication snapshots that hold anything, and one `zfs release`
+// for those carrying our tag — each in chunks of holdBatch names. Children
+// of recursive tasks are listed (and released) individually, and a hold
+// with another tag is left alone.
 func (r *Runner) releaseOrphanedHolds() {
-	out, err := runOut("zfs", "list", "-H", "-t", "snapshot", "-o", "name")
+	out, err := runOut("zfs", "list", "-H", "-t", "snapshot", "-o", "name,userrefs")
 	if err != nil {
 		slog.Warn("replication: list snapshots for hold cleanup failed", "err", err)
 		return
 	}
-	released := 0
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line == "" || !strings.Contains(line, "@"+SnapshotPrefix) {
+	var candidates []string
+	for line := range strings.SplitSeq(string(out), "\n") {
+		name, refs, ok := strings.Cut(line, "\t")
+		if !ok || !strings.Contains(name, "@"+SnapshotPrefix) || refs == "0" || refs == "-" {
 			continue
 		}
-		// `-r` cleans holds on child snapshots too (recursive replication
-		// tasks placed holds recursively). releaseSnapshot already swallows
-		// "no such tag" — non-recursive snapshots stay untouched.
-		if err := releaseSnapshot(HoldTag, line, true); err == nil {
-			released++
+		candidates = append(candidates, name)
+	}
+	var held []string
+	for chunk := range slices.Chunk(candidates, holdBatch) {
+		out, err := runOut("zfs", append([]string{"holds", "-H"}, chunk...)...)
+		if err != nil {
+			slog.Warn("replication: list holds for hold cleanup failed", "err", err)
+			return
 		}
+		held = append(held, parseHolds(string(out), HoldTag)...)
+	}
+	released := 0
+	for chunk := range slices.Chunk(held, holdBatch) {
+		if err := runCmd("zfs", append([]string{"release", HoldTag}, chunk...)...); err != nil {
+			slog.Warn("replication: release orphaned holds failed", "err", err)
+			continue
+		}
+		released += len(chunk)
 	}
 	if released > 0 {
 		slog.Info("replication: released orphaned holds from prior runs", "count", released)
 	}
+}
+
+// holdBatch bounds the snapshot names per `zfs holds` / `zfs release` call,
+// so a host with thousands of them never builds an oversized argv.
+const holdBatch = 100
+
+// parseHolds returns the snapshots that carry tag, from `zfs holds -H`
+// ("name<TAB>tag<TAB>time", one line per hold).
+func parseHolds(out, tag string) []string {
+	var snaps []string
+	for line := range strings.SplitSeq(out, "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) >= 2 && f[1] == tag && !slices.Contains(snaps, f[0]) {
+			snaps = append(snaps, f[0])
+		}
+	}
+	return snaps
 }
 
 // RegisterEnabled (re)registers a task with the scheduler if Enabled is set,
