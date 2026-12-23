@@ -694,10 +694,10 @@ Other status codes:
 - `404` if `name` does not exist.
 - `409` from the [reference guard](#reference-guard-409). The check covers the dataset and all of its descendants.
 
-Runs `zfs_dataset_rename.yml` (`zfs rename <name> <new_name>`) and publishes `dataset.query` and `snapshot.query`.
+Runs `zfs rename <name> <new_name>` in-process (single-command write, no playbook, #228) and publishes `dataset.query` and `snapshot.query`.
 
 ```json
-{ "name": "tank/data", "new_name": "tank/archive", "tasks": [ { "name": "Rename dataset", "status": "changed" } ] }
+{ "name": "tank/data", "new_name": "tank/archive", "tasks": [ { "name": "Rename dataset tank/data to tank/archive", "status": "changed" } ] }
 ```
 
 ### POST /api/v1/datasets/{name}/rewrite
@@ -747,7 +747,7 @@ Set or remove a per-user/per-group quota (`userquota@<principal>` / `groupquota@
 
 ### DELETE /api/v1/datasets/{name}
 
-Destroy a dataset or volume. Append `?recursive=true` to also destroy all child datasets and snapshots.
+Destroy a dataset or volume. Append `?recursive=true` to also destroy all child datasets and snapshots. Runs `zfs destroy -f [-r] <name>` in-process (single-command write, no playbook, #228); `-f` force-unmounts a busy filesystem.
 
 Pool roots (e.g. `tank`) cannot be deleted via this endpoint — use `zpool destroy`.
 

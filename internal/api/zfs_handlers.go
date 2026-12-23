@@ -325,13 +325,14 @@ func (h *Handler) renameDataset(ctx context.Context, in struct {
 		return RenameDatasetResult{}, err
 	}
 
-	out, err := h.runOp(ctx, "zfs_dataset_rename.yml", map[string]string{
-		"name":     req.Name,
-		"new_name": req.NewName,
+	// One argv command: the in-process ops lane, not a playbook (#228).
+	out, err := h.runLocal(ctx, ops.Step{
+		Name: "Rename dataset " + req.Name + " to " + req.NewName,
+		Argv: []string{"zfs", "rename", req.Name, req.NewName},
 	})
 	auditLog(ctx, "dataset.rename", req.Name+" -> "+req.NewName, err)
 	if err != nil {
-		return RenameDatasetResult{}, playbookError(err, out)
+		return RenameDatasetResult{}, localError(err, out)
 	}
 
 	h.publishDatasets()
@@ -354,26 +355,29 @@ func (h *Handler) deleteDataset(ctx context.Context, in deleteDatasetParams) (Da
 	if !strings.Contains(name, "/") {
 		return DatasetResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("refusing to destroy a pool root"))
 	}
-	recursive := "false"
-	if in.Recursive == "true" {
-		recursive = "true"
-	}
+	recursive := in.Recursive == "true"
 	h.refMu.Lock()
 	defer h.refMu.Unlock()
-	if err := h.checkDatasetRefs(refDestroy, name, recursive == "true", ""); err != nil {
+	if err := h.checkDatasetRefs(refDestroy, name, recursive, ""); err != nil {
 		return DatasetResult{}, err
 	}
 
-	out, err := h.runOp(ctx, "zfs_dataset_destroy.yml", map[string]string{
-		"name":      name,
-		"recursive": recursive,
-	})
+	// One argv command: the in-process ops lane, not a playbook (#228).
+	// -f force-unmounts, as the playbook did.
+	argv := []string{"zfs", "destroy", "-f"}
+	if recursive {
+		argv = append(argv, "-r")
+	}
+	argv = append(argv, name)
+	out, err := h.runLocal(ctx, ops.Step{Name: "Destroy dataset " + name, Argv: argv})
 	auditLog(ctx, "dataset.destroy", name, err)
+	// Publish on failure too: a failed recursive destroy may have removed
+	// some of the children already.
+	h.publishDatasets()
 	if err != nil {
-		return DatasetResult{}, playbookError(err, out)
+		return DatasetResult{}, localError(err, out)
 	}
 
-	h.publishDatasets()
 	return DatasetResult{Name: name, Tasks: out.Steps()}, nil
 }
 
