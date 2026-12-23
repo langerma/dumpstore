@@ -105,7 +105,6 @@ Every row carries a **Scope** verdict from the [manage-vs-integrate boundary](AG
 | FreeBSD port (sysutils/dumpstore)  | Medium   | internal | [#89](https://github.com/langerma/dumpstore/issues/89) | Port skeleton in contrib/, poudriere testing, ports-tree submission |
 | ZFS native encryption              | Low      | manage | [#20](https://github.com/langerma/dumpstore/issues/20) | Load/unload keys, keystatus display |
 | OTEL ZFS read-path spans           | Low      | integrate | [#167](https://github.com/langerma/dumpstore/issues/167) | Child spans for `internal/zfs` read commands; needs ctx threaded through read helpers. Split out of #49 |
-| Write-path and ownership refactor  | Low      | internal | [#228](https://github.com/langerma/dumpstore/issues/228) | Private exec helpers, service enablement, takeover and wsdd ownership drift from AGENTS.md (dataset destroy/rename moved to `ops` in #332) |
 | Frontend split | Low | internal | [#318](https://github.com/langerma/dumpstore/issues/318) | Move dialogs out of `index.html`; split `pools.js` and `users.js` |
 
 ---
