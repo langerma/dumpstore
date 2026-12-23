@@ -89,7 +89,7 @@
 
 | Bug                                                                                         | Priority | Issue                                                   | Notes                                                                                                   |
 |---------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
-| Same-host proxy: `trusted_proxies: ["127.0.0.1/32"]` trusts every local user's `X-Remote-User` | Medium | [#212](https://github.com/langerma/dumpstore/issues/212) | Any local process can impersonate the admin; fixed by socket-scoped trust in #212. Until then: proxy on another host, or no shared shell access |
+| `trusted_proxies` also enables `X-Remote-User`: with a same-host proxy (`127.0.0.1/32`, e.g. for the `Secure` cookie) every local user can impersonate the admin | Medium | [#336](https://github.com/langerma/dumpstore/issues/336) | Separate identity trust from forwarding-header trust; until then, set `trusted_proxies` only for a proxy on another host or on a host without untrusted local users |
 | Replication package doc names a `replication.prune` job that doesn't exist | Low | [#334](https://github.com/langerma/dumpstore/issues/334) | Pruning runs inside `replication.run`; only the comment in `internal/replication/task.go` is wrong |
 
 ---
@@ -100,7 +100,7 @@ Every row carries a **Scope** verdict from the [manage-vs-integrate boundary](AG
 
 | Feature                            | Priority | Scope | Issue | Notes                                                                                                                    |
 |------------------------------------|----------|-------|-------|--------------------------------------------------------------------------------------------------------------------------|
-| Proxy-fronted mode                 | Medium   | integrate | [#212](https://github.com/langerma/dumpstore/issues/212) | Unix-socket listener, `X-Remote-User` trusted only over that socket, tested proxy + SSO reference setups (Caddy/Authelia, Traefik, nginx/oauth2-proxy); replaces #116 |
+| Same-host SSO over a unix socket  | Low      | integrate | [#212](https://github.com/langerma/dumpstore/issues/212) | Only if needed: unix-socket listener with `X-Remote-User` trusted only on the socket, plus a tested Caddy + Authelia setup; for same-host SSO on hosts with untrusted local users. Depends on #336 |
 | FreeBSD port (sysutils/dumpstore)  | Medium   | internal | [#89](https://github.com/langerma/dumpstore/issues/89) | Port skeleton in contrib/, poudriere testing, ports-tree submission |
 | ZFS native encryption              | Low      | manage | [#20](https://github.com/langerma/dumpstore/issues/20) | Load/unload keys, keystatus display |
 | OTEL ZFS read-path spans           | Low      | integrate | [#167](https://github.com/langerma/dumpstore/issues/167) | Child spans for `internal/zfs` read commands; needs ctx threaded through read helpers. Split out of #49 |
