@@ -656,6 +656,33 @@ func probeNFSServer() string {
 	return probePresence("exportfs")
 }
 
+// reverseProxies are the proxies detected for the Installed Software list,
+// with the arguments that print their version. dumpstore serves plain HTTP
+// (built-in TLS was removed, #190); HTTPS comes from one of these in front
+// of it. Detection only: dumpstore doesn't configure them.
+var reverseProxies = []struct{ name, versionArg string }{
+	{"caddy", "version"},
+	{"nginx", "-v"},
+	{"haproxy", "-v"},
+}
+
+// probeReverseProxy names every installed reverse proxy with its version
+// line ("caddy v2.6.2 …; nginx version: nginx/1.24.0"), or "" for none.
+func probeReverseProxy() string {
+	var found []string
+	for _, p := range reverseProxies {
+		v := probeVersion(p.name, p.versionArg)
+		if v == "" {
+			continue
+		}
+		if !strings.Contains(strings.ToLower(v), p.name) {
+			v = p.name + " " + v
+		}
+		found = append(found, v)
+	}
+	return strings.Join(found, "; ")
+}
+
 func softwareVersions() []SoftwareTool {
 	return []SoftwareTool{
 		{Name: "ZFS", Version: probeVersion("zfs", "version"), Required: true},
@@ -669,7 +696,7 @@ func softwareVersions() []SoftwareTool {
 		{Name: "Samba (smbd)", Version: probeVersion("smbd", "--version"), Feature: "SMB shares"},
 		{Name: "wsdd (WS-Discovery)", Version: probePresence("wsdd"), Feature: "Windows share discovery"},
 		{Name: "iSCSI backend", Version: probeISCSIBackend(), Feature: "iSCSI targets"},
-		{Name: "lego (ACME)", Version: probeVersion("lego", "--version"), Feature: "TLS via ACME (Let's Encrypt)"},
+		{Name: "Reverse proxy", Version: probeReverseProxy(), Feature: "HTTPS in front of dumpstore"},
 		{Name: "Package manager", Version: detectPkgManager(), Feature: "Install hints"},
 	}
 }

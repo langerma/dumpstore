@@ -4,6 +4,13 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- **Built-in TLS is removed; HTTPS comes from a reverse proxy** (#190). dumpstore serves plain HTTP on `-addr` (default `:8080`, unchanged). Let's Encrypt certificates could not be renewed from dumpstore (TLS-ALPN-01 needed port 443, there was no timer, and the certificate was loaded once at start). Rather than fix that, certificate handling goes to a tool that owns it: the wiki's *HTTPS via a reverse proxy* has minimal Caddy, nginx and HAProxy setups, each tested on the dev VM (login with a `Secure` cookie, `%2F` paths, the live-update stream, a spoofed `X-Remote-User` refused).
+  - Gone: `--tls` HTTPS listener, the HTTP→HTTPS redirect, self-signed certificate generation, loading an existing certificate, ACME issue/renew via lego, the *TLS / HTTPS* section of Users & Groups, and the `GET/PATCH /api/v1/tls`, `POST /api/v1/tls/self-signed`, `POST /api/v1/tls/acme/issue` and `/renew` routes (the SDK's `tls.*` methods).
+  - **Upgrading:** `--tls`, `--tls-port` and `--http-port` are still accepted so an existing unit file or `dumpstore_args` keeps starting, but they are ignored: dumpstore logs a warning and serves plain HTTP on `-addr`. **A box that served HTTPS itself now serves plain HTTP** until you put a proxy in front; with the proxy on the same host, also set `-addr 127.0.0.1:8080`. `tls_*` and `acme_*` keys in `dumpstore.conf` are ignored with a warning and dropped at the next settings change; certificates under `<config dir>/tls` are left in place.
+  - The Installed Software list shows a *Reverse proxy* row (caddy, nginx or haproxy) instead of *lego*, and the packages no longer suggest lego.
+
 ### Changed
 
 - Scheduled writes — autosnap's snapshots and pruning, replication's local snapshot/hold/release/destroy, the scrub scheduler's `zpool scrub` — run through the same `ops` executor as single-command writes (`ops.RunBackground`), so they show up in the `ops_runs_*` metrics and traces (#228). Replication's commands on a remote target still run over its own bounded ssh helper.

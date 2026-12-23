@@ -159,3 +159,12 @@ A quick `grep -n '<id>' static/index.html` and `grep -n 'function <cb>' static/a
 1. A homepage card is one or two sentences about what the feature *is*; a README / `wiki/Home.md` bullet is one line. Edit them only when that description becomes wrong or a feature is new.
 2. Hardening, edge cases, error codes and issue numbers belong in CHANGELOG.md, the relevant wiki page and FEATURES.md.
 3. When a PR touches a card, render the features section (headless Chrome, see lesson 7) and check that no card is out of proportion to its neighbours and that no group leaves an orphan card in the 3-column grid.
+
+## 16. Undo only what you did on a shared VM — check provisioning before removing a package
+
+**Mistake:** While verifying #228 I installed `wsdd-server` on the Linux dev VM to test the wsdd backup, and "restored" the VM afterwards by purging it, on the assumption it hadn't been there before. Provisioning installs it (`dev/lima-linux.yaml`), so the next `make ci-integration` failed `TestWSDDApply` under `DUMPSTORE_REQUIRE_TOOLS=1` — a failure caused by the cleanup, not by the change under test.
+
+**Rule:**
+1. Before installing anything on a dev VM for a check, record whether it is already there (`dpkg -s`, `pkg info -e`) and whether `dev/lima-*.yaml` provisions it.
+2. Cleanup undoes exactly what the check changed: purge only what you installed, restore only files you backed up. `apt-get autoremove` only right after purging your own packages, and read what it removes (`/var/log/apt/history.log`).
+3. If a VM suite fails right after such a check, look at your own cleanup first.

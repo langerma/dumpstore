@@ -51,7 +51,7 @@ If you run a Helios64, an old server, or any ZFS box where you care about what i
 
 **Security & operation**
 - argon2id password login with rate limiting, or delegation to a trusted reverse proxy; cross-site writes refused
-- TLS with self-signed, existing or ACME certificates (ACME renewal is manual for now, [#190](https://github.com/langerma/dumpstore/issues/190))
+- HTTPS through a reverse proxy in front (caddy, nginx, haproxy): dumpstore serves plain HTTP and leaves certificates to the proxy
 - Every write streams its own progress to the op-log, and its result survives a dropped connection
 - Live updates over Server-Sent Events, with polling as a fallback
 
@@ -114,13 +114,13 @@ Remove it again with `sudo ./install.sh --uninstall`. That removes the service a
 ## Requirements
 
 - **Required:** ZFS and Ansible (Python 3). dumpstore checks for `zfs`, `zpool`, and `ansible-playbook` at startup and refuses to start without them. Building needs Go 1.26+.
-- **Optional, per feature:** `smartmontools`, `samba`, an NFS server, `targetcli-fb`, `acl` / `nfs4-acl-tools`, `wsdd-server`, `lego` (ACME). The System tab's Installed Software card shows which are present and which feature each one unlocks.
+- **Optional, per feature:** `smartmontools`, `samba`, an NFS server, `targetcli-fb`, `acl` / `nfs4-acl-tools`, `wsdd-server`, and a reverse proxy (`caddy`, `nginx` or `haproxy`) for HTTPS. The System tab's Installed Software card shows which are present and which feature each one unlocks.
 
 Per-distro package names and commands are in [Installation](https://github.com/langerma/dumpstore/wiki/Installation); the same page covers installing the [release packages](https://github.com/langerma/dumpstore/wiki/Installation#install-from-packages).
 
 ## Security
 
-dumpstore runs as root, because ZFS requires it. If no password is configured, it binds to `127.0.0.1` only. Do not expose it on a public interface without TLS and authentication in front of it — see [SECURITY.md](SECURITY.md) for the recommended deployment.
+dumpstore runs as root, because ZFS requires it. If no password is configured, it binds to `127.0.0.1` only. It serves plain HTTP: do not expose it on a public interface without a reverse proxy providing HTTPS in front of it — see [SECURITY.md](SECURITY.md) and the wiki's [HTTPS via a reverse proxy](https://github.com/langerma/dumpstore/wiki/Installation#https-via-a-reverse-proxy).
 
 A playbook run succeeds or fails by `ansible-playbook`'s exit code (a tolerated `ignore_errors` failure shows as *ignored*, not as the error), and a timeout stops the whole process group, module children included (#273, #277). Every other command dumpstore runs has a deadline too, so a hung `zfs`, `ssh`, `systemctl` or rc.d script fails the request or task instead of blocking it (#276, #314); only long transfers (send/receive, rewrite) run without one, as cancellable background jobs. Values handed to the Ansible playbooks (passwords included) travel in a root-only temporary file, not on the command line, and are marked `!unsafe` so Ansible never evaluates them as templates (#214). Linux iSCSI CHAP credentials additionally travel through `targetcli`'s stdin, so no secret appears in any process's arguments (#218), and every task that handles a secret runs with `no_log`, so it never reaches the op-log, the live event stream or the journal (#272).
 

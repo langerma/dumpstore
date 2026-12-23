@@ -228,16 +228,6 @@ Generated from the route registry by `make openapi`; don't edit by hand. Each pa
 | `GET` | [`/api/v1/services`](#get-apiv1services) | Status of managed services |
 | `POST` | [`/api/v1/services/{service}/{action}`](#post-apiv1servicesserviceaction) | Start, stop, restart, enable or disable a service |
 
-**tls**
-
-| Method | Path | Summary |
-|---|---|---|
-| `GET` | [`/api/v1/tls`](#get-apiv1tls) | TLS configuration and certificate details |
-| `PATCH` | [`/api/v1/tls`](#patch-apiv1tls) | Use an existing certificate and key |
-| `POST` | [`/api/v1/tls/self-signed`](#post-apiv1tlsself-signed) | Generate a self-signed certificate |
-| `POST` | [`/api/v1/tls/acme/issue`](#post-apiv1tlsacmeissue) | Issue a certificate via ACME |
-| `POST` | [`/api/v1/tls/acme/renew`](#post-apiv1tlsacmerenew) | Renew the ACME certificate |
-
 **meta**
 
 | Method | Path | Summary |
@@ -278,12 +268,12 @@ Answers with a `302` redirect, except when an API client is rate limited:
 
 | Outcome | Response | Cookie |
 |---------|----------|--------|
-| Success | `302` → `/` | `dumpstore_session=<64 hex chars>`; `Path=/`, `HttpOnly`, `SameSite=Strict`, `Max-Age=<session_ttl>`, `Secure` when served over HTTPS |
+| Success | `302` → `/` | `dumpstore_session=<64 hex chars>`; `Path=/`, `HttpOnly`, `SameSite=Strict`, `Max-Age=<session_ttl>`, `Secure` when a trusted proxy reports HTTPS |
 | Wrong credentials, or no password configured | `302` → `/login?error=Invalid+username+or+password.` | — |
 | Rate limited, browser | `302` → `/login?error=Too+many+attempts.+Try+again+later.` | — |
 | Rate limited, `Accept: application/json` | `429` with `Retry-After: <seconds>` and `{"error": "too many failed login attempts; try again later"}` | — |
 
-Rate limit: 10 failed attempts per client per 60 s window (counted from the first failure); IPv6 clients are counted per /64. A successful login resets the client's count; while blocked, even the correct password is refused. The client is the source IP, or behind a proxy listed in `trusted_proxies` the rightmost `X-Forwarded-For` entry that isn't itself a trusted proxy (#280). The session cookie is `Secure` over HTTPS, including when a trusted proxy reports `X-Forwarded-Proto: https`.
+Rate limit: 10 failed attempts per client per 60 s window (counted from the first failure); IPv6 clients are counted per /64. A successful login resets the client's count; while blocked, even the correct password is refused. The client is the source IP, or behind a proxy listed in `trusted_proxies` the rightmost `X-Forwarded-For` entry that isn't itself a trusted proxy (#280). The session cookie is `Secure` when a trusted proxy reports `X-Forwarded-Proto: https`; dumpstore itself serves plain HTTP (built-in TLS was removed, #190).
 
 ### POST /auth/logout
 
@@ -303,7 +293,7 @@ Deletes the session server-side, expires the cookie (`Max-Age=-1`), and redirect
 { "username": "admin", "session_ttl": "24h0m0s" }
 ```
 
-`session_ttl` uses Go duration formatting. The password hash, trusted proxies and TLS fields are not returned.
+`session_ttl` uses Go duration formatting. The password hash and trusted proxies are not returned.
 
 ### PUT /api/v1/auth/password
 
@@ -365,7 +355,7 @@ Host and process information. The installed-software probes and platform warning
   "software": [
     { "name": "ZFS", "version": "zfs-2.2.3-1", "required": true },
     { "name": "smartctl", "version": "smartctl 7.4 2023-08-01 r5530 …", "required": false, "feature": "SMART drive health" },
-    { "name": "lego (ACME)", "version": "", "required": false, "feature": "TLS via ACME (Let's Encrypt)" }
+    { "name": "Reverse proxy", "version": "caddy 2.6.2", "required": false, "feature": "HTTPS in front of dumpstore" }
   ]
 }
 ```
@@ -2017,102 +2007,6 @@ The share name must not be a reserved section (`global`, `homes`, `printers`, `p
 ### DELETE /api/v1/smb/timemachine/{name}
 
 Remove a Time Machine share from `smb.conf`. Returns Ansible task steps.
-
----
-
-## TLS / HTTPS
-
-TLS settings live in `dumpstore.conf` (`tls_enabled`, `tls_cert_path`, `tls_key_path`, and for ACME `acme_enabled`, `acme_email`, `acme_domain`). Every change rewrites the whole file from Go under one lock, so concurrent password, username and TLS changes can't overwrite each other, and the ACME settings survive a restart (#227). **No endpoint switches the running server to HTTPS.** HTTPS starts only when dumpstore is restarted with `--tls` and both cert paths are set. The certificate is read once at startup, so a restart is also needed after every gencert/issue/renew. With `--tls`, `-addr` is ignored: HTTPS listens on `--tls-port` (default `443`) and plain HTTP on `--http-port` (default `80`) answers with `301` to `https://`.
-
-Path fields must be absolute and must not contain NUL, `;`, `|`, `&`, `$` or `` ` ``. Hostnames and domains must be DNS names (labels of letters, digits and `-`).
-
-### GET /api/v1/tls
-
-```json
-{
-  "enabled": true,
-  "cert_path": "/etc/dumpstore/tls/cert.pem",
-  "key_path": "/etc/dumpstore/tls/key.pem",
-  "cn": "nas.local",
-  "sans": ["nas.local", "127.0.0.1"],
-  "expires_at": "2036-11-08T10:12:00Z",
-  "days_remaining": 3649,
-  "self_signed": true
-}
-```
-
-| Field | Notes |
-|-------|-------|
-| `enabled` | The `tls_enabled` config flag, **not** whether HTTPS is being served (that depends on `--tls`) |
-| `cn`, `sans`, `expires_at`, `days_remaining`, `self_signed` | Parsed from the first PEM block of `cert_path`; omitted if the file cannot be read or parsed. `sans` = DNS names + IPs. `self_signed` = issuer equals subject. `days_remaining` is negative once expired and omitted when `0` |
-| `acme_email`, `acme_domain` | Present only after `POST /api/v1/tls/acme/issue` in the current process (not persisted, see below) |
-
-All fields except `enabled` are omitted when empty.
-
-### POST /api/v1/tls/self-signed
-
-Generate a self-signed certificate and point the config at it.
-
-```json
-{ "hostname": "nas.local", "cert_dir": "/etc/dumpstore/tls" }
-```
-
-| Field | Required | Description |
-|-------|----------|-------------|
-| `hostname` | yes | Becomes CN and DNS SAN |
-| `cert_dir` | no | Default `<config dir>/tls` (e.g. `/etc/dumpstore/tls`, `/usr/local/etc/dumpstore/tls`). Must be an absolute path of `A-Z a-z 0-9 . _ / -` only |
-
-Runs `tls_gencert.yml`: creates `cert_dir` (`0700`), then `openssl req -x509` with an ECDSA P-256 key, valid 3650 days, SAN `IP:127.0.0.1,DNS:<hostname>`, written to `cert.pem` / `key.pem` (key `0600`). Every request writes a new certificate and key, replacing any existing ones. Then `tls_set_config.yml` stores both paths and `tls_enabled: true`. Returns the Ansible task steps of both playbooks.
-
-`400` missing/invalid `hostname` or invalid `cert_dir` · `500` playbook failure.
-
-### PATCH /api/v1/tls
-
-Use an existing certificate + key from disk (e.g. from certbot or acme.sh).
-
-```json
-{ "cert_path": "/etc/letsencrypt/live/nas.example.com/fullchain.pem",
-  "key_path":  "/etc/letsencrypt/live/nas.example.com/privkey.pem" }
-```
-
-| Field | Required | Description |
-|-------|----------|-------------|
-| `cert_path` | yes | PEM certificate (chain) |
-| `key_path` | yes | PEM private key matching the certificate |
-
-Both paths must be absolute and consist of `A-Z a-z 0-9 . _ / -` only (`400` otherwise); the same rule applies to `cert_dir` for self-signed and ACME certificates.
-
-Before anything is written, the pair is loaded in Go (`tls.LoadX509KeyPair`), so files that are missing, unreadable or don't match are rejected. Then `tls_set_config.yml` stores the paths and `tls_enabled: true`. Files are not copied. Returns Ansible task steps.
-
-`400` missing/invalid path or `invalid cert/key pair: …` · `500` playbook failure.
-
-### POST /api/v1/tls/acme/issue
-
-Issue a Let's Encrypt certificate with [`lego`](https://go-acme.github.io/lego/).
-
-```json
-{ "email": "admin@example.com", "domain": "nas.example.com", "cert_dir": "/etc/dumpstore/tls/acme" }
-```
-
-| Field | Required | Description |
-|-------|----------|-------------|
-| `email` | yes | ACME account email |
-| `domain` | yes | Single domain; no wildcards |
-| `cert_dir` | no | lego `--path`; default `<config dir>/tls/acme` |
-
-Runs `tls_acme_issue.yml`: checks that `lego` is installed, creates `cert_dir` (`0700`), runs `lego --email … --domains … --path … --tls run`. This is the **TLS-ALPN-01** challenge: Let's Encrypt must reach this host on port 443, and nothing (including dumpstore itself with `--tls`) may be listening on 443. Then `tls_set_config.yml` stores `<cert_dir>/certificates/<domain>.crt` / `.key` and `tls_enabled: true`. Returns the Ansible task steps of both playbooks.
-
-`email`/`domain` are kept **in memory only**, not in `dumpstore.conf`. After a restart, renew no longer knows them (see below).
-
-`400` missing/invalid `email`, `domain` or `cert_dir` · `500` lego missing, challenge failed, or playbook failure.
-
-### POST /api/v1/tls/acme/renew
-
-No request body. Runs `tls_acme_renew.yml` → `lego --email … --domains … --path <cert_dir> --tls renew --days 30` using the email/domain from the last issue. lego renews only when the certificate expires within 30 days; otherwise the call succeeds without changing anything. `cert_dir` is derived from the configured cert path (two levels up from `certificates/<domain>.crt`).
-
-**Renewal is manual.** dumpstore has no renewal timer. Same port-443 constraint as issue, so this fails while dumpstore itself serves HTTPS on 443. Restart afterwards to load the renewed certificate. Returns Ansible task steps.
-
-`400 "ACME is not configured"` if no issue has run since the process started (includes every restart after an issue) · `400 "ACME email and domain are not set"` · `500` lego missing or renewal failed.
 
 ---
 

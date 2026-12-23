@@ -121,7 +121,7 @@ func handleLogin(cfg *Config, store *SessionStore, rl *RateLimiter) http.Handler
 			HttpOnly: true,
 			SameSite: http.SameSiteStrictMode,
 			MaxAge:   int(cfg.SessionTTL.Seconds()),
-			Secure:   rl.trusted.isHTTPS(r), // TLS here or at a trusted proxy (#280)
+			Secure:   rl.trusted.isHTTPS(r), // HTTPS at a trusted proxy (#280, #190)
 		})
 		http.Redirect(w, r, "/", http.StatusFound)
 	}

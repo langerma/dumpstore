@@ -124,6 +124,11 @@ main {
   letter-spacing: 1px;
 }
 
+/* Links (the HTTPS note's setup link, #190): the accent colour, not the
+   browser's dark default blue, which is unreadable on the dark theme. */
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
 .loading {
   color: var(--text-muted);
   padding: 2rem;

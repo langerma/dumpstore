@@ -221,3 +221,20 @@ func TestLogout(t *testing.T) {
 	}
 	apiOK(t, "GET", "/api/v1/auth/whoami", nil) // the shared session is unaffected
 }
+
+// backupDumpstoreConf copies dumpstore.conf aside and restores it
+// byte-for-byte when the test ends, so config-writing endpoints (password,
+// username) cannot leave the VM configured differently for the next deploy.
+// The running process keeps its in-memory copy until restarted; the file is
+// what the next start reads.
+func backupDumpstoreConf(t *testing.T) {
+	t.Helper()
+	const backup = "/tmp/itest-dumpstore.conf"
+	conf := "$(ls /etc/dumpstore/dumpstore.conf /usr/local/etc/dumpstore/dumpstore.conf 2>/dev/null | head -1)"
+	vmExec(t, "c="+conf+"; [ -n \"$c\" ] && cp -p \"$c\" "+backup)
+	t.Cleanup(func() {
+		if out, err := vmExecErr("c=" + conf + "; mv " + backup + " \"$c\""); err != nil {
+			t.Errorf("restoring dumpstore.conf failed — fix the VM by hand: %v\n%s", err, out)
+		}
+	})
+}

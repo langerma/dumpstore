@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -40,7 +39,7 @@ var version = "dev"
 
 func main() {
 	var (
-		addr        = flag.String("addr", ":8080", "Listen address (used when --tls is not set; forced to 127.0.0.1:8080 until a password is set)")
+		addr        = flag.String("addr", ":8080", "Listen address (plain HTTP; forced to 127.0.0.1:8080 until a password is set). For HTTPS put a reverse proxy in front")
 		baseDir     = flag.String("dir", "", "Base directory (contains playbooks/ and static/); defaults to executable location")
 		debug       = flag.Bool("debug", false, "Enable debug log level")
 		showVersion = flag.Bool("version", false, "Print version and exit")
@@ -48,10 +47,12 @@ func main() {
 		stateDir    = flag.String("state-dir", platform.StateDir(runtime.GOOS), "State directory (job records, replication tasks); `make dev` points it into the repo")
 		setPassword = flag.Bool("set-password", false, "Set admin password and exit")
 		logStdout   = flag.Bool("log-stdout", true, "Write logs to stdout (journald/logfile); disable when shipping logs via OTLP only")
-		tlsFlag     = flag.Bool("tls", false, "Enable HTTPS (requires tls_cert_path and tls_key_path in config)")
-		tlsPort     = flag.String("tls-port", "443", "HTTPS listen port")
-		httpPort    = flag.String("http-port", "80", "HTTP listen port for redirect to HTTPS (used when --tls is set)")
 	)
+	// Removed with built-in TLS (#190); still accepted so an existing unit
+	// or rc.d line keeps starting, and reported by warnRemovedTLSFlags.
+	flag.Bool("tls", false, "Removed (#190): ignored; dumpstore serves plain HTTP, put a reverse proxy in front for HTTPS")
+	flag.String("tls-port", "", "Removed (#190): ignored")
+	flag.String("http-port", "", "Removed (#190): ignored")
 	flag.Parse()
 
 	if *showVersion {
@@ -116,11 +117,7 @@ func main() {
 		slog.Error("failed to load config", "err", err)
 		os.Exit(1)
 	}
-	if cfg.ACMEEnabled {
-		if _, err := exec.LookPath("lego"); err != nil {
-			slog.Warn("lego not found in PATH — ACME cert issuance/renewal will fail")
-		}
-	}
+	warnRemovedTLSFlags()
 	if cfg.PasswordHash == "" {
 		slog.Warn("no password configured — binding to loopback only; run with --set-password to configure authentication")
 		*addr = "127.0.0.1:8080"
@@ -205,59 +202,20 @@ func main() {
 		handler = otelhttp.NewHandler(handler, "dumpstore", otelhttp.WithFilter(traceRequest))
 	}
 
-	if *tlsFlag && cfg.TLSCertPath != "" && cfg.TLSKeyPath != "" {
-		// Without a password the TLS listeners stay on loopback too (#192).
-		httpsAddr, redirectAddr := tlsAddrs(cfg.PasswordHash == "", *tlsPort, *httpPort)
-		srv := newServer(httpsAddr, handler)
+	srv := newServer(*addr, handler)
 
-		// HTTP redirect server: plain HTTP → HTTPS, only ever to a host the
-		// certificate covers or the address the request arrived on (#280).
-		certHosts := loadCertHosts(cfg.TLSCertPath)
-		redirectSrv := newServer(redirectAddr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			local, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
-			localAddr := ""
-			if local != nil {
-				localAddr = local.String()
-			}
-			host := redirectHost(r.Host, localAddr, certHosts)
-			target := redirectTarget(host, *tlsPort, r.URL.RequestURI())
-			http.Redirect(w, r, target, http.StatusMovedPermanently)
-		}))
-
-		go func() {
-			<-ctx.Done()
-			slog.Info("dumpstore shutting down")
-			srv.Shutdown(context.Background())         //nolint:errcheck
-			redirectSrv.Shutdown(context.Background()) //nolint:errcheck
-		}()
-
-		go func() {
-			if err := redirectSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				slog.Error("redirect server stopped", "err", err)
-			}
-		}()
-
-		slog.Info("dumpstore starting (TLS)", "https_addr", httpsAddr, "redirect_addr", redirectAddr, "base", *baseDir)
-		if err := srv.ListenAndServeTLS(cfg.TLSCertPath, cfg.TLSKeyPath); err != nil && err != http.ErrServerClosed {
-			slog.Error("server stopped", "err", err)
-			os.Exit(1)
+	go func() {
+		<-ctx.Done()
+		slog.Info("dumpstore shutting down")
+		if err := srv.Shutdown(context.Background()); err != nil {
+			slog.Error("server shutdown error", "err", err)
 		}
-	} else {
-		srv := newServer(*addr, handler)
+	}()
 
-		go func() {
-			<-ctx.Done()
-			slog.Info("dumpstore shutting down")
-			if err := srv.Shutdown(context.Background()); err != nil {
-				slog.Error("server shutdown error", "err", err)
-			}
-		}()
-
-		slog.Info("dumpstore starting", "addr", *addr, "base", *baseDir)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("server stopped", "err", err)
-			os.Exit(1)
-		}
+	slog.Info("dumpstore starting", "addr", *addr, "base", *baseDir)
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		slog.Error("server stopped", "err", err)
+		os.Exit(1)
 	}
 
 	// The HTTP listeners are down: terminate background work so no child
@@ -288,6 +246,29 @@ func newServer(addr string, h http.Handler) *http.Server {
 	}
 }
 
+// warnRemovedTLSFlags logs once when the command line still sets a flag of
+// the built-in TLS that #190 removed. dumpstore keeps starting — the flags
+// parse and are ignored — but it serves plain HTTP on -addr now, which the
+// admin has to know: HTTPS must come from a reverse proxy in front of it.
+func warnRemovedTLSFlags() {
+	if set := removedTLSFlags(flag.CommandLine); len(set) > 0 {
+		slog.Warn("built-in TLS was removed (#190): these flags are ignored and dumpstore serves plain HTTP on -addr; put a reverse proxy (caddy, nginx, haproxy) in front for HTTPS",
+			"flags", strings.Join(set, " "))
+	}
+}
+
+// removedTLSFlags returns the removed TLS flags set on fs, in order.
+func removedTLSFlags(fs *flag.FlagSet) []string {
+	var set []string
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "tls", "tls-port", "http-port":
+			set = append(set, "--"+f.Name)
+		}
+	})
+	return set
+}
+
 func checkDeps(baseDir string) error {
 	for _, bin := range []string{"zfs", "zpool"} {
 		if _, err := exec.LookPath(bin); err != nil {
@@ -316,37 +297,6 @@ func traceRequest(r *http.Request) bool {
 		return false
 	}
 	return strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/auth/")
-}
-
-// tlsAddrs returns the HTTPS and HTTP-redirect listen addresses. With no
-// password configured both bind to loopback only, like the plain listener:
-// an unconfigured instance must not be reachable from the network (#192).
-func tlsAddrs(loopbackOnly bool, tlsPort, httpPort string) (https, redirect string) {
-	host := ""
-	if loopbackOnly {
-		host = "127.0.0.1"
-	}
-	return net.JoinHostPort(host, tlsPort), net.JoinHostPort(host, httpPort)
-}
-
-// redirectTarget is the HTTPS URL the plain-HTTP listener redirects to: the
-// request's host without its HTTP port, plus the TLS port unless it is the
-// HTTPS default (a non-default --tls-port used to be dropped, sending
-// browsers to :443 where nothing listens).
-func redirectTarget(requestHost, tlsPort, requestURI string) string {
-	host := requestHost
-	if h, _, err := net.SplitHostPort(requestHost); err == nil {
-		host = h
-	} else {
-		host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
-	}
-	if tlsPort == "443" {
-		if strings.Contains(host, ":") { // IPv6 literal
-			host = "[" + host + "]"
-		}
-		return "https://" + host + requestURI
-	}
-	return "https://" + net.JoinHostPort(host, tlsPort) + requestURI
 }
 
 // revalidate makes browsers check static files with the server on every

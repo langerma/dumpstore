@@ -17,24 +17,33 @@ func writeConf(t *testing.T, body string) string {
 	return p
 }
 
-// TestPersistWritesWholeFile covers #227: ACME settings used to stay in
-// memory only (renewal broke after a restart); Persist writes every field.
+// TestPersistWritesWholeFile covers #227 — Persist writes every field — and
+// #190: a config from before built-in TLS was removed still loads, its
+// tls_*/acme_* keys are reported, and the next write drops them.
 func TestPersistWritesWholeFile(t *testing.T) {
-	p := writeConf(t, `{"username":"admin","password_hash":"h","trusted_proxies":["10.0.0.0/8"]}`)
+	old := `{"username":"admin","password_hash":"h","trusted_proxies":["10.0.0.0/8"],` +
+		`"tls_enabled":true,"tls_cert_path":"/etc/dumpstore/tls/cert.pem","tls_key_path":"/etc/dumpstore/tls/key.pem",` +
+		`"acme_enabled":true,"acme_email":"a@example.org","acme_domain":"nas.example.org"}`
+	if got := removedTLSKeys([]byte(old)); len(got) != 6 {
+		t.Fatalf("removedTLSKeys = %v, want all six tls_/acme_ keys", got)
+	}
+	p := writeConf(t, old)
 	cfg, err := LoadConfig(p)
 	if err != nil {
+		t.Fatalf("a config with removed TLS keys must still load: %v", err)
+	}
+	if err := cfg.Persist(p, func(c *Config) { c.Username = "root2" }); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.Persist(p, func(c *Config) {
-		c.ACMEEnabled, c.ACMEEmail, c.ACMEDomain = true, "a@example.org", "nas.example.org"
-	}); err != nil {
-		t.Fatal(err)
+	raw, _ := os.ReadFile(p)
+	if keys := removedTLSKeys(raw); len(keys) != 0 {
+		t.Fatalf("removed keys survived the write: %v\n%s", keys, raw)
 	}
 	got, err := LoadConfig(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.ACMEEnabled || got.ACMEDomain != "nas.example.org" || got.PasswordHash != "h" || got.TrustedProxies[0] != "10.0.0.0/8" {
+	if got.Username != "root2" || got.PasswordHash != "h" || got.TrustedProxies[0] != "10.0.0.0/8" {
 		t.Fatalf("reloaded %+v", got.Fields)
 	}
 	if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o600 {
@@ -56,13 +65,10 @@ func TestPersistConcurrent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			_ = cfg.Persist(p, func(c *Config) {
-				switch i % 3 {
-				case 0:
+				if i%2 == 0 {
 					c.Username = fmt.Sprintf("user%d", i)
-				case 1:
+				} else {
 					c.PasswordHash = fmt.Sprintf("hash%d", i)
-				default:
-					c.TLSCertPath = fmt.Sprintf("/cert%d", i)
 				}
 			})
 		}()
@@ -73,10 +79,10 @@ func TestPersistConcurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.View(func(c *Config) {
-		if got.Username != c.Username || got.PasswordHash != c.PasswordHash || got.TLSCertPath != c.TLSCertPath {
+		if got.Username != c.Username || got.PasswordHash != c.PasswordHash {
 			t.Fatalf("file %+v differs from memory %+v", got.Fields, c.Fields)
 		}
-		if c.Username == "admin" || c.PasswordHash == "h0" || c.TLSCertPath == "" {
+		if c.Username == "admin" || c.PasswordHash == "h0" {
 			t.Fatalf("a change was lost: %+v", c.Fields)
 		}
 	})
