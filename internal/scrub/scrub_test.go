@@ -36,8 +36,8 @@ func (f *fakeSched) Unregister(id string) {
 func fakeCmds(t *testing.T, answers map[string]string, fail map[string]bool) *[]string {
 	t.Helper()
 	var calls []string
-	old := runOut
-	t.Cleanup(func() { runOut = old })
+	oldOut, oldCmd := runOut, runCmd
+	t.Cleanup(func() { runOut, runCmd = oldOut, oldCmd })
 	runOut = func(name string, args ...string) ([]byte, error) {
 		c := strings.TrimSpace(name + " " + strings.Join(args, " "))
 		calls = append(calls, c)
@@ -48,6 +48,11 @@ func fakeCmds(t *testing.T, answers map[string]string, fail map[string]bool) *[]
 			return []byte(out), nil
 		}
 		return nil, errors.New("unexpected command: " + c)
+	}
+	// zpool scrub is a write (runCmd, #228); same recording and answers.
+	runCmd = func(name string, args ...string) error {
+		_, err := runOut(name, args...)
+		return err
 	}
 	return &calls
 }

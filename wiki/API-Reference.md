@@ -448,7 +448,7 @@ Dataset property definitions filtered for the running OS, plus host metadata the
 | `capabilities.rewrite` | `zfs rewrite` subcommand present (gates `POST /api/v1/datasets/{name}/rewrite`) |
 | `capabilities.draid` | `draid` listed in `zpool upgrade -v` |
 
-Capabilities are probed once per process; reinstalling ZFS requires a restart to update them. The same property schema is written to `playbooks/vars/zfs_allowed_values.yml` at startup for playbook validation.
+Capabilities are probed once per process; reinstalling ZFS requires a restart to update them. The same property schema is the allow-list the dataset create and modify handlers check select values against (`400` for any other value, #228).
 
 ### GET /api/v1/openapi.json
 
@@ -640,6 +640,8 @@ Create a filesystem or volume.
 
 For volumes, use `"type": "volume"` and add `"volsize": "10G"`. Optional: `"volblocksize"`, `"sparse": true`.
 
+Select properties (`compression`, `recordsize`, `volblocksize`, `atime`, `exec`, `sync`, `dedup`, `copies`, `xattr`) must be one of the options in `dataset_properties` from `GET /api/v1/system/schema`; `mountpoint` must be a clean absolute path. Anything else gets `400` before ZFS is called (#228).
+
 ### PATCH /api/v1/datasets/{name}
 
 Update dataset properties. Any subset of editable properties may be sent. An empty string value resets the property to inherited; a non-empty value sets it explicitly. Unknown properties are ignored.
@@ -655,6 +657,8 @@ Update dataset properties. Any subset of editable properties may be sent. An emp
 A `mountpoint` change is subject to the [reference guard](#reference-guard-409).
 
 Editable properties: `compression`, `quota`, `mountpoint`, `recordsize`, `atime`, `exec`, `sync`, `dedup`, `copies`, `xattr`, `readonly`, `acltype`, `sharenfs`, `sharesmb`, `special_small_blocks`.
+
+Values are checked before ZFS is called (`400` otherwise, #228): select properties against their options in `GET /api/v1/system/schema`, `acltype` as `off`, `posix` or `nfsv4`, `mountpoint` as `none`, `legacy` or a clean absolute path, sizes as sizes.
 
 `special_small_blocks` takes `0` or a size (`4K`, `65536`; `400` otherwise). Which sizes are accepted beyond that depends on the OpenZFS version (2.2 wants 0 or a power of 2 from 512 to 16M), so `zfs set` validates it.
 
@@ -1331,7 +1335,7 @@ The inverse of takeover. It first unregisters dumpstore's bucket tasks, then run
 
 - **Linux, cron packaging:** renames each `<file>.dumpstore-disabled` back to `<file>`, unless the package has recreated the file in the meantime.
 - **Linux, systemd timers:** re-enables and starts the timers listed in `timer_state_file`. If there is no record, it enables every installed `zfs-auto-snapshot-*.timer`. It then deletes the record.
-- **FreeBSD:** restores each recorded value with `sysrc -f` (written quoted: `x=YES` comes back as `x="YES"`), then deletes the record. With no record (takeover by a dumpstore before #197), it sets `daily_zfs_snapshot_enable="YES"` in `/etc/periodic.conf`.
+- **FreeBSD:** restores each recorded value with `sysrc -f` (written quoted: `x=YES` comes back as `x="YES"`), then deletes the record. With no record, `periodic.conf` is left alone: release only puts back what takeover recorded (#228).
 
 The package is never reinstalled. Publishes `autosnap.status`.
 

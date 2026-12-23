@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"dumpstore/internal/ops"
 	"dumpstore/internal/scheduler"
 	"dumpstore/internal/zfs"
 )
@@ -251,17 +252,18 @@ var cmdTimeout = 2 * time.Minute
 const cmdWaitDelay = 5 * time.Second
 
 // runCmd, runOut, listSnapshots and listProps are variables so tests can record
-// commands and return canned listings.
+// commands and return canned listings. runCmd is for writes (zfs snapshot /
+// destroy): they go through the ops executor like every other local zfs
+// write (#228). runOut reads.
 var (
-	runCmd        = execCmd
+	runCmd        = opsCmd
 	runOut        = execOut
 	listSnapshots = zfs.ListSnapshots
 	listProps     = zfs.ListAutoSnapshotProps
 )
 
-func execCmd(name string, args ...string) error {
-	_, err := execOut(name, args...)
-	return err
+func opsCmd(name string, args ...string) error {
+	return ops.RunBackground(append([]string{name}, args...)...)
 }
 
 func execOut(name string, args ...string) ([]byte, error) {

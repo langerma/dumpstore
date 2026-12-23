@@ -74,6 +74,7 @@ func (h *Handler) applyConfig(ctx context.Context, cfg *smb.SMBConfig) (*ansible
 		}
 		vars["wsdd_src"] = wtmp.Name()
 		vars["wsdd_conf"] = conf
+		vars["wsdd_marker"] = smb.WSDDMarker
 		vars["wsdd_unit"] = st.UnitName
 		vars["wsdd_restart"] = strconv.FormatBool(st.Active)
 	}

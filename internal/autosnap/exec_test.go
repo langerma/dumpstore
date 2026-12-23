@@ -21,7 +21,16 @@ func TestRunOutTimesOut(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("runOut returned after %s, want ~100ms", d)
 	}
-	if err := runCmd("true"); err != nil {
+	if _, err := runOut("true"); err != nil {
 		t.Fatalf("fast command: %v", err)
+	}
+}
+
+// TestRunCmdGoesThroughOps: autosnap's writes use the ops executor (#228),
+// so its allowlist applies — anything but zfs/zpool is refused.
+func TestRunCmdGoesThroughOps(t *testing.T) {
+	err := runCmd("true")
+	if err == nil || !strings.Contains(err.Error(), "not in the ops allowlist") {
+		t.Fatalf("runCmd(true) = %v, want the ops allowlist refusal", err)
 	}
 }

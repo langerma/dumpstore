@@ -120,6 +120,30 @@ func validSMBPath(p string, allowSubst bool) bool {
 // validShellPath returns true if s is a safe absolute path.
 func validShellPath(s string) bool { return reShellPath.MatchString(s) }
 
+// validPropertyValue checks a dataset property value the playbooks used to
+// re-check from a generated vars file (#228): select properties against
+// their schema options, acltype against the values the ACL dialog sends,
+// and a mountpoint as none, legacy or a clean absolute path. "" (inherit)
+// passes where the property offers it. Other properties keep their own
+// validators (sizes, special_small_blocks) or the character check.
+func validPropertyValue(prop, val string) error {
+	switch prop {
+	case "acltype":
+		if !slices.Contains([]string{"", "off", "posix", "nfsv4"}, val) {
+			return fmt.Errorf("invalid value %q for acltype: off, posix or nfsv4", val)
+		}
+	case "mountpoint":
+		if val != "" && val != "none" && val != "legacy" && !validHomePath(val) {
+			return fmt.Errorf("invalid mountpoint %q: none, legacy or a clean absolute path", val)
+		}
+	default:
+		if !schema.ValidValue(prop, val) {
+			return fmt.Errorf("invalid value %q for %s", val, prop)
+		}
+	}
+	return nil
+}
+
 // validHomePath returns true if s is a safe absolute path in clean form: no
 // "." or ".." segments, no doubled or trailing slash (#315). /home/../etc
 // passes reShellPath but isn't where anyone means a home to be.

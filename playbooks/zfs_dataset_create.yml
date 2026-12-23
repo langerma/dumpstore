@@ -16,11 +16,13 @@
 #   dedup        - on, off, verify
 #   copies       - 1, 2, 3
 #   xattr        - on, off, sa
+#
+# Property values are validated by the API handler (schema options, sizes,
+# mountpoint, #228) before this playbook runs; extra vars are plain data
+# (#214). The assert below guards the dataset name.
 - name: Create ZFS dataset
   hosts: localhost
   gather_facts: false
-  vars_files:
-    - vars/zfs_allowed_values.yml
   vars:
     compression: ""
     quota: ""
@@ -46,20 +48,6 @@
         fail_msg: >-
           name and type are required; type must be filesystem or volume;
           volsize is required for volumes
-
-    - name: Validate property values
-      ansible.builtin.assert:
-        that:
-          - compression  == '' or compression  in zfs_allowed_compression
-          - sync         == '' or sync         in zfs_allowed_sync
-          - atime        == '' or atime        in zfs_allowed_atime
-          - exec         == '' or exec         in zfs_allowed_exec
-          - copies       == '' or copies       in zfs_allowed_copies
-          - xattr        == '' or xattr        in zfs_allowed_xattr
-          - dedup        == '' or dedup        in zfs_allowed_dedup
-          - recordsize   == '' or recordsize   in zfs_allowed_recordsize
-          - volblocksize == '' or volblocksize in zfs_allowed_volblocksize
-        fail_msg: "One or more property values are not valid"
 
     - name: Build filesystem options
       ansible.builtin.set_fact:

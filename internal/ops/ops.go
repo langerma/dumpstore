@@ -7,6 +7,9 @@
 // shape so the frontend op-log dialog and the ansible.progress SSE topic
 // work unchanged.
 //
+// RunBackground is the same executor for scheduled writes that belong to no
+// API operation (autosnap, replication, scrub; #228).
+//
 // Ansible remains the write path for config-file ownership (smb.conf),
 // service state, and OS resources (users/groups); long-running data-plane
 // transfers stay on internal/jobs.
@@ -62,6 +65,26 @@ type Runner struct {
 	Timeout time.Duration
 }
 
+// waitDelay bounds how long Wait waits for the output pipe after the
+// command exited or was killed.
+const waitDelay = 5 * time.Second
+
+// background runs the scheduled writes (RunBackground). Its timeout is the
+// bound #276 gave them: generous for a slow destroy on a busy pool, short
+// enough that a hung command can't pin a schedule.
+var background = &Runner{Timeout: 2 * time.Minute}
+
+// RunBackground runs one local zfs/zpool write that belongs to no API
+// operation: the scheduled writes of autosnap, replication and scrub
+// (#228). It is the same lane as a handler's runLocal (allowlist, argv
+// without a shell, ops_runs_* metrics, an ops.<cmd> span), minus the
+// operation ID and op-log. The error carries the command's output, so
+// callers can still match zfs messages such as "no such tag".
+func RunBackground(argv ...string) error {
+	_, err := background.Run(context.Background(), []Step{{Name: strings.Join(argv, " "), Argv: argv}}, nil)
+	return err
+}
+
 // NewRunner returns a Runner with the default 5-minute per-step timeout.
 func NewRunner() *Runner {
 	return &Runner{Timeout: 5 * time.Minute}
@@ -115,7 +138,11 @@ func (r *Runner) runStep(ctx context.Context, st Step) (ansible.TaskStep, error)
 	defer cancel()
 
 	start := time.Now()
-	out, err := exec.CommandContext(ctx, st.Argv[0], st.Argv[1:]...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, st.Argv[0], st.Argv[1:]...)
+	// Return even if a child the killed command left behind holds the
+	// output pipe open.
+	cmd.WaitDelay = waitDelay
+	out, err := cmd.CombinedOutput()
 	recordRun(opLabel(st.Argv), time.Since(start), err != nil)
 
 	msg := strings.TrimSpace(string(out))

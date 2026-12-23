@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"dumpstore/internal/ops"
 	"dumpstore/internal/scheduler"
 )
 
@@ -105,14 +106,20 @@ func scrubPool(pool string) (string, error) {
 	if strings.Contains(string(out), "scrub in progress") {
 		return "skipped", nil
 	}
-	if _, err := runOut("zpool", "scrub", pool); err != nil {
+	if err := runCmd("zpool", "scrub", pool); err != nil {
 		return "failed", err
 	}
 	return "started", nil
 }
 
-// runOut runs a command, bounded by cmdTimeout (#276). A variable for tests.
-var runOut = execOut
+// runOut runs a read, bounded by cmdTimeout (#276); runCmd runs the
+// `zpool scrub` write through the ops executor (#228). Variables for tests.
+var (
+	runOut = execOut
+	runCmd = func(name string, args ...string) error {
+		return ops.RunBackground(append([]string{name}, args...)...)
+	}
+)
 
 const cmdTimeout = 2 * time.Minute
 

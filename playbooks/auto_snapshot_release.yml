@@ -8,9 +8,8 @@
 #     Timers that are not installed are never touched.
 #   FreeBSD periodic.conf: `sysrc -f` puts back each recorded file/variable/
 #     value from periodic_state_file (values are rewritten quoted, as sysrc
-#     does). With no record (takeover by an older dumpstore), set
-#     daily_zfs_snapshot_enable="YES" in /etc/periodic.conf, as release
-#     always did.
+#     does). With no record, periodic.conf is left alone: there is nothing
+#     dumpstore knows it changed (#228).
 # Does NOT reinstall the package.
 #
 # Required extra vars:
@@ -124,11 +123,6 @@
       when: >-
         os_name.stdout == "FreeBSD"
         and item.file in autosnap_periodic_files and item.var in autosnap_periodic_vars
-
-    - name: FreeBSD — no record, re-enable daily_zfs_snapshot_enable in periodic.conf
-      ansible.builtin.command:
-        argv: [sysrc, -f, /etc/periodic.conf, daily_zfs_snapshot_enable=YES]
-      when: os_name.stdout == "FreeBSD" and not autosnap_periodic_have_record
 
     - name: FreeBSD — remove the takeover record
       ansible.builtin.file:

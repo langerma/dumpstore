@@ -18,7 +18,10 @@
 # Optional extra vars (Linux, set only when wsdd is installed and its unit
 # reads $WSDD_PARAMS from an EnvironmentFile):
 #   wsdd_src        – path to the rendered wsdd options temp file
-#   wsdd_conf       – destination path (the unit's EnvironmentFile)
+#   wsdd_conf       – destination path (the unit's EnvironmentFile); an
+#                     existing file without wsdd_marker is first kept once
+#                     as <wsdd_conf>.pre-dumpstore
+#   wsdd_marker     – the marker line dumpstore renders into the file
 #   wsdd_unit       – wsdd systemd unit name
 #   wsdd_restart    – "true" if wsdd was running; it is restarted only when
 #                     its options file changed (wsdd has no reload). A stopped
@@ -101,6 +104,15 @@
           loop_control:
             label: "{{ item.item }}"
           when: item.rc != 0
+
+        # The timestamped copy exists only for the rescue below; once Samba
+        # runs with the new file it would just pile up in the Samba config
+        # dir (#228). smb.conf.pre-dumpstore (smb_init.yml) is the one kept.
+        - name: Remove the rollback copy of smb.conf
+          ansible.builtin.file:
+            path: "{{ smb_deploy.backup_file }}"
+            state: absent
+          when: smb_deploy.backup_file is defined
       rescue:
         - name: Restore previous smb.conf
           ansible.builtin.copy:
@@ -126,13 +138,34 @@
               smb.conf change {{ 'rolled back' if smb_deploy.backup_file is defined else 'not rolled back (no previous file)' }}:
               {{ ansible_failed_task.name }} failed — {{ ansible_failed_result.msg | default('') }}
 
+    # Like smb.conf.pre-dumpstore: the file as it was before dumpstore took
+    # it over, kept once (#228). wsdd may be installed after Samba init, so
+    # this runs here rather than in smb_init.yml; a file that already carries
+    # dumpstore's marker is dumpstore's own and isn't the original.
+    - name: Read the existing wsdd options
+      ansible.builtin.slurp:
+        src: "{{ wsdd_conf }}"
+      register: wsdd_current
+      failed_when: false
+      when: (wsdd_conf | default('')) | length > 0
+
+    - name: Back up the original wsdd options
+      ansible.builtin.copy:
+        src: "{{ wsdd_conf }}"
+        dest: "{{ wsdd_conf }}.pre-dumpstore"
+        remote_src: true
+        force: false
+      when: >-
+        (wsdd_conf | default('')) | length > 0
+        and wsdd_current.content is defined
+        and wsdd_marker not in (wsdd_current.content | b64decode)
+
     - name: Deploy wsdd options
       ansible.builtin.copy:
         src: "{{ wsdd_src }}"
         dest: "{{ wsdd_conf }}"
         owner: root
         mode: "0644"
-        backup: true
       register: wsdd_deploy
       when: (wsdd_conf | default('')) | length > 0
 

@@ -90,6 +90,9 @@ func (h *Handler) setDatasetProps(ctx context.Context, in struct {
 		if prop == "special_small_blocks" && val != "" && !reSmallBlocks.MatchString(val) {
 			return DatasetResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid value for special_small_blocks: 0 or a size such as 4K, 64K"))
 		}
+		if err := validPropertyValue(prop, val); err != nil {
+			return DatasetResult{}, errStatus(http.StatusBadRequest, err)
+		}
 		vars[prop] = val
 	}
 	if len(vars) == 1 {
@@ -190,6 +193,16 @@ func (h *Handler) createDataset(ctx context.Context, in struct {
 	}
 	if req.Quota != "" && !validZFSSize(req.Quota) {
 		return CreateDatasetResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid quota: must be a positive size value (e.g. 10G) or 'none'"))
+	}
+	for prop, val := range map[string]string{
+		"volblocksize": req.VolBlockSize, "compression": req.Compression,
+		"recordsize": req.RecordSize, "atime": req.Atime, "exec": req.Exec,
+		"sync": req.Sync, "dedup": req.Dedup, "copies": req.Copies, "xattr": req.Xattr,
+		"mountpoint": req.Mountpoint,
+	} {
+		if err := validPropertyValue(prop, val); err != nil {
+			return CreateDatasetResult{}, errStatus(http.StatusBadRequest, err)
+		}
 	}
 
 	sparse := "false"

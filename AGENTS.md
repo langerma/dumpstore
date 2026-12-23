@@ -136,19 +136,20 @@ When dumpstore manages a service it:
 - Reloads the service via the OS mechanism (systemd/rc.d) after every config change, starting it if it is stopped (wsdd: restarted only when running and its options changed)
 - Exposes an init gate — sub-features are disabled until the service is bootstrapped
 
-The service lifecycle (unit file, enable/disable) stays with the OS. dumpstore owns the config, not the service unit.
+The service unit stays with the OS: dumpstore never writes a systemd unit or an rc.d script. It may switch whether a service it manages starts at boot (`systemctl enable/disable`, `sysrc <svc>_enable`, from the Services tab; ctld apply sets `ctld_enable`), since that is part of running the service, not of defining it (#228). dumpstore owns the config, not the service unit.
 
 **Current ownership map:**
 
 | Service | Owns config? | Config file |
 |---------|-------------|-------------|
 | Samba | ✅ full | `/etc/samba/smb.conf` / `/usr/local/etc/smb4.conf` |
-| wsdd | ✅ full (Linux) | unit's EnvironmentFile (`/etc/default/wsdd`), rendered from smb.conf with Samba; FreeBSD: none (rc.d reads `smb4.conf`) |
+| wsdd | ✅ full (Linux) | unit's EnvironmentFile (`/etc/default/wsdd`), rendered from smb.conf with Samba; the original is kept once as `.pre-dumpstore`; FreeBSD: none (rc.d reads `smb4.conf`) |
 | NFS | ✅ via ZFS | ZFS `sharenfs` property (ZFS manages `/etc/exports`) |
 | iSCSI (FreeBSD) | ✅ full | `/etc/ctl.conf` — rendered from `internal/iscsi/ctl.conf.tmpl`, init gate `POST /api/v1/iscsi/init` (backup `ctl.conf.pre-dumpstore`) |
 | iSCSI (Linux) | ✅ via CLI | `targetcli saveconfig` |
 | Scrub schedules | ✅ full | dumpstore's state (`scrub-schedules.json`), run by `internal/scrub` on the built-in scheduler; `/etc/default/zfs` and `periodic.conf` are never written, only read (#223) |
 | TLS / auth settings | ✅ full | `dumpstore.conf` — written whole by Go (`auth.Config.Persist`) under the config lock; no playbook patches it (#227) |
+| OS auto-snapshot daemons | switched off, not owned | takeover disables zfs-auto-snapshot timers or renames its cron files (Linux) and sets the zfs-periodic switches to `NO` with `sysrc -f` (FreeBSD), recording exactly what it changed in the state dir; release restores only what was recorded (#197, #228) |
 | Users/Groups | — | OS is source of truth (`useradd`/`groupadd`) |
 
 Do not add partial-ownership patterns (block-patching, lineinfile into a shared config). Either own the file fully or don't touch it.
@@ -160,6 +161,9 @@ Do not add partial-ownership patterns (block-patching, lineinfile into a shared 
 
 **Single-command writes → `internal/ops` (direct exec)**
 Mutations that are just "assert inputs, run one argv command" — `zpool scrub/replace/offline/online/add/remove/create/import/export`, `zfs snapshot/destroy/rename/clone` (snapshots and datasets, #228), `zfs set userquota@` — run in-process via `internal/ops`. Argv-based, no shell, no Python startup. Input validation lives in the Go handlers (single source; the old playbook asserts were duplicates). Step results use the `ansible.TaskStep` shape and publish to the same `ansible.progress` SSE topic, so the frontend op-log is identical for both write paths.
+
+**Scheduled background writes → `ops.RunBackground` (direct exec)**
+Writes that no API request started — autosnap's `zfs snapshot/destroy`, replication's local `zfs snapshot/hold/release/destroy`, the scrub scheduler's `zpool scrub` — run through `ops.RunBackground`: the same executor, allowlist, metrics and spans as single-command writes, with no operation ID or op-log, bounded at 2 minutes (#276, #228). Reads in those packages keep their own bounded helpers. Replication's writes on a remote target (`ssh … zfs …`) stay on replication's bounded helper, because the ops allowlist is `zfs`/`zpool` only.
 
 **Configuration writes → Ansible playbooks**
 Idempotent mutations of config files, service state, and OS-managed resources (smb.conf, useradd, dataset property playbooks, ACLs) go through `ansible-playbook` with `ANSIBLE_STDOUT_CALLBACK=ndjson` (custom callback plugin at `playbooks/callback_plugins/ndjson.py`). The runner in `internal/ansible/runner.go` parses the ndjson output to extract task results.
@@ -281,14 +285,14 @@ Do not change this split without a good reason — the ops side keeps single-sho
 | `internal/autosnap/`, `internal/scheduler/` | Native `com.sun:auto-snapshot*` execution and daemon takeover; 5-field cron parser and ticker |
 | `internal/scrub/` | Per-pool scrub schedules (#223): store in the state dir, runner on the built-in scheduler (`zpool scrub`, skipped while one runs), read-only detection of the OS scrub job (zfsutils-linux / `periodic(8)`) |
 | `internal/smb/` | Owned `smb.conf` and wsdd options: parse, render from templates (`smb.conf.tmpl`, `wsdd.default.tmpl`), usershare file reader |
-| `internal/schema/`, `internal/platform/` | Dataset property metadata (writes `playbooks/vars/zfs_allowed_values.yml` at startup); OS-specific config/state paths |
+| `internal/schema/`, `internal/platform/` | Dataset property metadata: UI dropdowns and `ValidValue`, the allow-list the dataset handlers check select values against (#228); OS-specific config/state paths |
 | `internal/smart/smart.go` | `Collect` — calls `smartctl` for disk health data |
 | `internal/broker/broker.go` | SSE broker — fan-out of events to connected clients |
 | `internal/broker/poller.go` | Background poller that pushes pool/dataset/snapshot/iostat updates to the broker |
 
 ### Playbooks
 
-`playbooks/*.yml` — one playbook per config/OS-resource write; each header comment lists its extra vars. Supporting files: `playbooks/callback_plugins/ndjson.py` (the ndjson stdout callback the runner parses), `playbooks/inventory/localhost` (`ansible_connection=local`, `ansible_python_interpreter=auto_silent`), `playbooks/vars/zfs_allowed_values.yml` (generated at startup by `internal/schema`).
+`playbooks/*.yml` — one playbook per config/OS-resource write; each header comment lists its extra vars. Supporting files: `playbooks/callback_plugins/ndjson.py` (the ndjson stdout callback the runner parses), `playbooks/inventory/localhost` (`ansible_connection=local`, `ansible_python_interpreter=auto_silent`).
 
 ### Frontend & install
 
