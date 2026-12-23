@@ -6,7 +6,7 @@ dumpstore is designed for **trusted, private networks** (home lab, local LAN). I
 
 ## Authentication
 
-dumpstore requires a password to access the UI and API. The password is hashed with argon2id (3 passes, 64 MiB, 4 threads; PHC string format) and stored in `/etc/dumpstore/dumpstore.conf` (Linux) or `/usr/local/etc/dumpstore/dumpstore.conf` (FreeBSD) (mode `0600`). Session tokens are 32 bytes from `crypto/rand` (256-bit entropy), stored in memory, and expire after a configurable TTL (default 24 h).
+dumpstore requires a password to access the UI and API. The password is hashed with argon2id (3 passes, 64 MiB, 4 threads; PHC string format) and stored in `/etc/dumpstore/dumpstore.conf` (Linux) or `/usr/local/etc/dumpstore/dumpstore.conf` (FreeBSD) (mode `0600`). Session tokens are 32 bytes from `crypto/rand` (256-bit entropy), stored in memory, and expire after a configurable TTL (default 24 h). Because they live only in memory, a restart of the service ends every session. That is deliberate (#317): restarting dumpstore is a simple way to revoke all sessions at once, and no token, hashed or not, is ever written to disk.
 
 Failed login attempts are rate-limited to 10 per IP per 60 seconds; a successful login resets the IP's counter. A blocked browser is redirected to the login page with an error, an API client (`Accept: application/json`) gets `429` with `Retry-After`.
 
