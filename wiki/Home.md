@@ -35,7 +35,7 @@ dumpstore **manages** ZFS and sharing (SMB, NFS, iSCSI, wsdd, and the local user
 - Windows network discovery through wsdd; start, stop, enable and disable Samba, NFS, iSCSI and wsdd
 
 **Users & permissions**
-- Local users and groups, with SSH keys and Samba password sync
+- Local users and groups, with SSH keys and Samba password sync; no-login shells for Samba-only users
 - POSIX and NFSv4 ACLs, and dataset owner/group
 
 **Security & operation**

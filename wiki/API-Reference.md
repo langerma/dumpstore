@@ -444,7 +444,7 @@ Dataset property definitions filtered for the running OS, plus host metadata the
 |-------|-------|
 | `dataset_properties[].input_type` | `select` or `text` |
 | `dataset_properties[].editable` / `create` | Shown in the edit / create dialog |
-| `user_shells` | Non-comment lines of `/etc/shells`; fallback `["/bin/bash","/bin/sh","/sbin/nologin","/usr/sbin/nologin"]` if unreadable |
+| `user_shells` | Non-comment lines of `/etc/shells` (fallback `["/bin/sh"]` if unreadable), then the no-login shells installed on the host (`/usr/sbin/nologin`, `/sbin/nologin`, `/usr/bin/false`, `/bin/false`), each once: one that is a symlink to a listed shell is left out. These are the shells user create/modify accept (#315) |
 | `capabilities.rewrite` | `zfs rewrite` subcommand present (gates `POST /api/v1/datasets/{name}/rewrite`) |
 | `capabilities.draid` | `draid` listed in `zpool upgrade -v` |
 
@@ -1526,6 +1526,8 @@ All entries in `/etc/passwd`, including system accounts.
 
 Create a local user (`user_create.yml`). The home directory is always created.
 
+`shell` must be one of `user_shells` from `GET /api/v1/system/schema`, or an installed no-login shell (`400` otherwise, #315). Without one, the user gets bash where it is listed (`/bin/bash`, or `/usr/local/bin/bash` on FreeBSD once the bash package has added itself to `/etc/shells`), else `/bin/sh`. Shells installed from FreeBSD packages live in `/usr/local/bin` and are accepted the same way, through `/etc/shells`.
+
 ```json
 {
   "username": "alice",
@@ -1559,6 +1561,8 @@ Returns `201`:
 ### PUT /api/v1/users/{name}
 
 Modify a user (`user_modify.yml`). `404` if the user doesn't exist, `403` for system and protected accounts.
+
+A new `shell` follows the same rule as on create; the user's current shell is accepted unchanged, so editing other fields of an account with an unlisted shell still works. `home` must be an absolute path in clean form, without `.` or `..` segments or a trailing slash (`400`, #315).
 
 ```json
 {

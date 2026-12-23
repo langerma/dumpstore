@@ -7,7 +7,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -135,22 +137,68 @@ func ListSambaUsers() ([]string, error) {
 	return users, nil
 }
 
-// ListShells reads /etc/shells and returns all valid login shells.
-// Falls back to a minimal list if the file is not present.
+// shellsFile is /etc/shells; a variable for tests.
+var shellsFile = "/etc/shells"
+
+// noLoginShells are the shells of accounts that must not log in, such as
+// Samba-only users. Neither Linux nor FreeBSD lists them in /etc/shells,
+// yet most system accounts use one (#315). Only those present on the host
+// count.
+var noLoginShells = []string{"/usr/sbin/nologin", "/sbin/nologin", "/usr/bin/false", "/bin/false"}
+
+// ListShells returns the shells a user may be given: the login shells in
+// /etc/shells, then the no-login shells present on the host. A no-login
+// shell that is a symlink to one already listed (/sbin/nologin on merged-/usr
+// systems) is left out, so the UI offers each once. Falls back to a minimal
+// list if /etc/shells is missing.
 func ListShells() []string {
-	data, err := os.ReadFile("/etc/shells")
-	if err != nil {
-		return []string{"/bin/bash", "/bin/sh", "/sbin/nologin", "/usr/sbin/nologin"}
-	}
 	var shells []string
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || line[0] == '#' {
+	if data, err := os.ReadFile(shellsFile); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || line[0] == '#' {
+				continue
+			}
+			shells = append(shells, line)
+		}
+	} else {
+		shells = []string{"/bin/sh"}
+	}
+	seen := map[string]bool{}
+	for _, sh := range shells {
+		seen[resolvePath(sh)] = true
+	}
+	for _, sh := range noLoginShells {
+		if _, err := os.Stat(sh); err != nil {
 			continue
 		}
-		shells = append(shells, line)
+		if r := resolvePath(sh); !seen[r] {
+			seen[r] = true
+			shells = append(shells, sh)
+		}
 	}
 	return shells
+}
+
+// ValidShell reports whether sh may be set as a user's shell: listed in
+// /etc/shells, or a no-login shell present on the host (#315).
+func ValidShell(sh string) bool {
+	if slices.Contains(ListShells(), sh) {
+		return true
+	}
+	if slices.Contains(noLoginShells, sh) {
+		_, err := os.Stat(sh)
+		return err == nil
+	}
+	return false
+}
+
+// resolvePath follows symlinks, returning p itself when that fails.
+func resolvePath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
 }
 
 // UIDMin returns the minimum UID for regular users from /etc/login.defs

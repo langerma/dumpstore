@@ -120,6 +120,11 @@ func validSMBPath(p string, allowSubst bool) bool {
 // validShellPath returns true if s is a safe absolute path.
 func validShellPath(s string) bool { return reShellPath.MatchString(s) }
 
+// validHomePath returns true if s is a safe absolute path in clean form: no
+// "." or ".." segments, no doubled or trailing slash (#315). /home/../etc
+// passes reShellPath but isn't where anyone means a home to be.
+func validHomePath(s string) bool { return validShellPath(s) && path.Clean(s) == s }
+
 // validRemoteSpec returns true if s is a safe `user@host` SSH destination.
 func validRemoteSpec(s string) bool { return reRemoteSpec.MatchString(s) }
 

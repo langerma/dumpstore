@@ -134,3 +134,22 @@ func TestUIDMinPassedToPlaybooks(t *testing.T) {
 		}
 	}
 }
+
+// TestValidHomePath covers #315: a home must be absolute and clean.
+func TestValidHomePath(t *testing.T) {
+	for p, want := range map[string]bool{
+		"/home/alice":         true,
+		"/tank/homes/alice":   true,
+		"/home/../etc":        false,
+		"/home/./alice":       false,
+		"/home//alice":        false,
+		"/home/alice/":        false,
+		"home/alice":          false,
+		"/home/al ice":        false,
+		"/home/alice..backup": true, // dots inside a segment are fine
+	} {
+		if got := validHomePath(p); got != want {
+			t.Errorf("validHomePath(%q) = %v, want %v", p, got, want)
+		}
+	}
+}

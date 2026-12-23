@@ -46,7 +46,7 @@ If you run a Helios64, an old server, or any ZFS box where you care about what i
 - Windows network discovery through wsdd; start, stop, enable and disable Samba, NFS, iSCSI and wsdd
 
 **Users & permissions**
-- Local users and groups, with SSH keys and Samba password sync
+- Local users and groups, with SSH keys and Samba password sync; no-login shells for Samba-only users
 - POSIX and NFSv4 ACLs, and dataset owner/group
 
 **Security & operation**

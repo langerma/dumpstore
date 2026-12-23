@@ -9,6 +9,7 @@ Checklist:
 - Shell/Ansible: avoid Linux-only tools (`systemctl`, `useradd`, `groupadd`) without FreeBSD equivalents (`service`, `pw useradd`, `pw groupadd`). Use `ansible_os_family` / `ansible_system` vars when needed.
 - File paths: `/etc/periodic.conf` (FreeBSD) vs `/etc/default/zfs` (Linux), `/etc/login.defs` may not exist on FreeBSD — guard with `errors.Is(err, os.ErrNotExist)`.
 - When adding a new write operation, check if the playbook command differs on FreeBSD and add a `when: ansible_system == "FreeBSD"` / `"Linux"` split if so.
+- Software that isn't in FreeBSD's base system comes from packages and lives under `/usr/local` (`/usr/local/bin/bash`, `/usr/local/etc/…`, `/usr/local/etc/rc.d/…`). Never hard-code a Linux path such as `/bin/bash` for a non-base tool. Prefer the system's own registry when there is one (`/etc/shells`, which packages update on install) over a list of guessed paths (#315: the create-user default was `/bin/bash`, which stock FreeBSD doesn't have, and the first fix still missed `/usr/local/bin/bash`).
 
 ## 2. Always update docs, wiki, and homepage when features change
 

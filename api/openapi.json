@@ -734,7 +734,7 @@
             "type": "string"
           },
           "shell": {
-            "description": "Login shell (default /bin/bash)",
+            "description": "Login shell: one listed in /etc/shells, or an installed no-login shell such as /usr/sbin/nologin (default: bash where listed — /bin/bash, or /usr/local/bin/bash on FreeBSD — else /bin/sh)",
             "type": "string"
           },
           "smb_user": {
@@ -1428,7 +1428,7 @@
             "type": "string"
           },
           "home": {
-            "description": "Home directory",
+            "description": "Home directory: an absolute path in clean form, without . or .. segments",
             "type": "string"
           },
           "move_home": {
@@ -1440,7 +1440,7 @@
             "type": "string"
           },
           "shell": {
-            "description": "Login shell",
+            "description": "Login shell: one listed in /etc/shells or an installed no-login shell; the user's current shell is accepted unchanged",
             "type": "string"
           },
           "smb_sync": {

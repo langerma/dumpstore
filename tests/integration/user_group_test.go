@@ -92,13 +92,15 @@ func TestUserLifecycle(t *testing.T) {
 	apiStatus(t, http.StatusNotFound, "DELETE", v1("/users/%s/ssh-keys/%s", name, got.Fingerprint), nil)
 	apiStatus(t, http.StatusBadRequest, "POST", v1("/users/%s/ssh-keys", name), map[string]string{"key": "not-a-key"})
 
-	// Modify: shell + supplementary group.
+	// Modify: shell + supplementary group. nologin isn't in /etc/shells on
+	// either platform but is an allowed no-login shell (#315); bash isn't
+	// listed on stock FreeBSD.
 	apiStatus(t, http.StatusCreated, "POST", "/api/v1/groups", map[string]string{"groupname": extra})
 	assertTasks(t, apiOK(t, "PUT", v1("/users/%s", name), map[string]string{
-		"shell": "/bin/bash", "user_groups": extra,
+		"shell": "/usr/sbin/nologin", "user_groups": extra,
 	}))
-	if u, _ := userByName(t, name); u.Shell != "/bin/bash" {
-		t.Errorf("shell after modify: %q, want /bin/bash", u.Shell)
+	if u, _ := userByName(t, name); u.Shell != "/usr/sbin/nologin" {
+		t.Errorf("shell after modify: %q, want /usr/sbin/nologin", u.Shell)
 	}
 	if out := vmExec(t, "id -nG "+name); !strings.Contains(out, extra) {
 		t.Errorf("user not in %s after modify: %q", extra, out)
@@ -191,6 +193,10 @@ func TestUserNegatives(t *testing.T) {
 	apiStatus(t, http.StatusBadRequest, "POST", "/api/v1/users", map[string]string{"username": "bad name"})
 	apiStatus(t, http.StatusBadRequest, "POST", "/api/v1/users", map[string]string{"username": ""})
 	apiStatus(t, http.StatusBadRequest, "POST", "/api/v1/users", map[string]string{"username": "itest-x", "shell": "bin/sh"})
+	// #315: a shell must be listed in /etc/shells or an installed no-login
+	// shell, and a home must be a clean path.
+	apiStatus(t, http.StatusBadRequest, "POST", "/api/v1/users", map[string]string{"username": "itest-x", "shell": "/tmp/itest-shell"})
+	apiStatus(t, http.StatusBadRequest, "PUT", "/api/v1/users/itest-nonexistent", map[string]string{"home": "/home/../etc"})
 	// daemon (uid 1 on Linux and FreeBSD) is a system user.
 	apiStatus(t, http.StatusForbidden, "DELETE", "/api/v1/users/daemon", nil)
 	apiStatus(t, http.StatusForbidden, "PUT", "/api/v1/users/daemon", map[string]string{"shell": "/bin/sh"})

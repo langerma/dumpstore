@@ -105,7 +105,6 @@ Every row carries a **Scope** verdict from the [manage-vs-integrate boundary](AG
 | ZFS native encryption              | Low      | manage | [#20](https://github.com/langerma/dumpstore/issues/20) | Load/unload keys, keystatus display |
 | OTEL ZFS read-path spans           | Low      | integrate | [#167](https://github.com/langerma/dumpstore/issues/167) | Child spans for `internal/zfs` read commands; needs ctx threaded through read helpers. Split out of #49 |
 | Write-path and ownership refactor  | Low      | internal | [#228](https://github.com/langerma/dumpstore/issues/228) | Dataset destroy/rename via Ansible, private exec helpers, takeover drift from AGENTS.md |
-| Validate user shell and home paths | Low | manage | [#315](https://github.com/langerma/dumpstore/issues/315) | Shell from `/etc/shells`; no `..` in home paths |
 | Faster replication hold cleanup at startup | Low | manage | [#316](https://github.com/langerma/dumpstore/issues/316) | Release only snapshots that carry the `dumpstore-repl` hold instead of one `zfs release` per snapshot |
 | Sessions survive a restart | Low | internal | [#317](https://github.com/langerma/dumpstore/issues/317) | Persist session token hashes, or document logout-on-restart as intended |
 | Frontend split | Low | internal | [#318](https://github.com/langerma/dumpstore/issues/318) | Move dialogs out of `index.html`; split `pools.js` and `users.js` |
