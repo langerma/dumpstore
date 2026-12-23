@@ -259,7 +259,7 @@ A path with a `.` or `..` segment after percent-decoding (e.g. `/metrics/..%2fap
 
 If no password is configured, dumpstore binds to `127.0.0.1:8080` only, and no login can succeed until one is set with `dumpstore --set-password`.
 
-Sessions are kept in memory: all sessions are lost on restart. Expiry is fixed at login time + `session_ttl` (default `24h`), not extended by activity.
+Sessions are kept in memory: a restart (an upgrade included) logs everyone out. This is intended (#317): restarting the service revokes every session, and no session token is ever written to disk. Expiry is fixed at login time + `session_ttl` (default `24h`), not extended by activity.
 
 ### GET /login
 
