@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"dumpstore/internal/ops"
 )
 
 // snapName returns the source snapshot label a run of task taskID should
@@ -295,9 +297,20 @@ const cmdWaitDelay = 5 * time.Second
 // runCmd and runOut run zfs/ssh for the package. They are variables so unit
 // tests can record commands and return canned listings instead.
 var (
-	runCmd = execCmd
+	runCmd = writeCmd
 	runOut = execOut
 )
+
+// writeCmd runs a write. A local zfs write goes through the ops executor
+// like every other (#228); ssh — a write on the replication target — stays
+// on this package's bounded helper, since the ops allowlist is zfs/zpool
+// only.
+func writeCmd(name string, args ...string) error {
+	if name == "ssh" {
+		return execCmd(name, args...)
+	}
+	return ops.RunBackground(append([]string{name}, args...)...)
+}
 
 // execCmd runs a command and returns an error containing stderr on failure.
 func execCmd(name string, args ...string) error {

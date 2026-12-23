@@ -6,6 +6,10 @@ All notable changes to this project will be documented here.
 
 ### Changed
 
+- Scheduled writes — autosnap's snapshots and pruning, replication's local snapshot/hold/release/destroy, the scrub scheduler's `zpool scrub` — run through the same `ops` executor as single-command writes (`ops.RunBackground`), so they show up in the `ops_runs_*` metrics and traces (#228). Replication's commands on a remote target still run over its own bounded ssh helper.
+- Dataset property values are checked against the property schema by the API (`400` for a value outside the options) instead of by the playbooks against a vars file generated at every start; `playbooks/vars/zfs_allowed_values.yml` is gone. PATCH now also checks `acltype` (off, posix, nfsv4) and `mountpoint` (none, legacy or a clean absolute path), which only had a character check (#228).
+- The wsdd options file is kept once as `<file>.pre-dumpstore` before dumpstore first writes it, like smb.conf, and Samba and wsdd changes no longer leave a timestamped backup in `/etc/samba` and `/etc/default` after every write (#228). The smb.conf copy is still made for the rollback, and removed once Samba runs with the new file.
+- Releasing an auto-snapshot takeover on FreeBSD without a takeover record no longer sets `daily_zfs_snapshot_enable=YES` in `/etc/periodic.conf`: release only puts back what takeover recorded (#228).
 - Dataset destroy and rename run in-process like the other single-command writes (`zfs destroy -f [-r]`, `zfs rename`), not through a playbook: no Python startup, one op-log step named after the dataset (#228, part 1). The `zfs_dataset_destroy.yml` and `zfs_dataset_rename.yml` playbooks are removed.
 
 ### Fixed

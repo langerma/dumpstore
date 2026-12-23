@@ -113,3 +113,14 @@ func TestRunRejectsUnlistedBinary(t *testing.T) {
 		t.Errorf("unlisted binary step: %+v", steps)
 	}
 }
+
+// TestRunBackground: scheduled writes (#228) share the allowlist and keep
+// the command's output in the error, so callers can match zfs messages.
+func TestRunBackground(t *testing.T) {
+	if err := RunBackground("sh", "-c", "echo hi"); err == nil || !strings.Contains(err.Error(), "allowlist") {
+		t.Errorf("RunBackground(sh) = %v, want the allowlist refusal", err)
+	}
+	if err := RunBackground(); err == nil {
+		t.Error("RunBackground() with no argv succeeded")
+	}
+}

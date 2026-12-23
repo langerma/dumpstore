@@ -47,7 +47,7 @@ This is one half of the project's **scope boundary** (#121). The other half: dom
 | Service | Owned? | Config file | Restart mechanism |
 |---------|--------|-------------|-------------------|
 | Samba | ✅ full | `/etc/samba/smb.conf` / `/usr/local/etc/smb4.conf` | reload `smbd`/`nmbd` / `samba_server` when running, start them when stopped |
-| wsdd | ✅ full (Linux) | unit's EnvironmentFile (`/etc/default/wsdd` on Debian/Ubuntu), rendered from `smb.conf`; FreeBSD rc.d reads `smb4.conf` directly | `systemctl restart wsdd-server` (only if running and options changed) |
+| wsdd | ✅ full (Linux) | unit's EnvironmentFile (`/etc/default/wsdd` on Debian/Ubuntu), rendered from `smb.conf`, the original kept once as `.pre-dumpstore`; FreeBSD rc.d reads `smb4.conf` directly | `systemctl restart wsdd-server` (only if running and options changed) |
 | NFS | ✅ via ZFS | ZFS `sharenfs` property (ZFS manages `/etc/exports`) | automatic on `zfs set` |
 | iSCSI (FreeBSD) | ✅ full | `/etc/ctl.conf`, rendered from `internal/iscsi/ctl.conf.tmpl`; init gate `POST /api/v1/iscsi/init` | `service ctld reload` (start if stopped), verified via `ctladm portlist` + listening sockets, rolled back on failure |
 | iSCSI (Linux) | ✅ via CLI | `targetcli saveconfig` | `targetcli` |
@@ -88,6 +88,7 @@ Reads call ZFS/system CLI tools directly. Writes are split across three lanes by
 |------|-----------|----------|
 | **Reads** | `exec.Command(zpool/zfs/smartctl)` | Everything `GET` — fast, no Python startup |
 | **Single-command writes** | `internal/ops` — in-process argv exec, no shell | scrub, replace, offline/online, pool create/import/export/add/remove, quotas, snapshot create/destroy/clone, dataset destroy/rename |
+| **Scheduled background writes** | `ops.RunBackground` — same executor, no op ID | autosnap snapshot/destroy, replication's local zfs writes, scheduled `zpool scrub` (remote `ssh … zfs` stays on replication's helper) |
 | **Config-file / OS-resource writes** | `exec.Command(ansible-playbook)` + ndjson callback | smb.conf rendering, users/groups, TLS, ACLs, dataset create and property playbooks, service control |
 | **Long-running data-plane** | `internal/jobs` — background process groups | `zfs send \| recv`, `zfs rewrite` |
 
