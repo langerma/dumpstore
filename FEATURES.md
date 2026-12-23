@@ -91,6 +91,7 @@
 |---------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
 | Let's Encrypt certificates cannot be renewed from dumpstore | Medium | [#190](https://github.com/langerma/dumpstore/issues/190) | TLS-ALPN-01 needs port 443; no timer; cert loaded once (ACME settings are persisted since #227) |
 | Same-host proxy: `trusted_proxies: ["127.0.0.1/32"]` trusts every local user's `X-Remote-User` | Medium | [#212](https://github.com/langerma/dumpstore/issues/212) | Any local process can impersonate the admin; fixed by socket-scoped trust in #212. Until then: proxy on another host, or no shared shell access |
+| Replication package doc names a `replication.prune` job that doesn't exist | Low | [#334](https://github.com/langerma/dumpstore/issues/334) | Pruning runs inside `replication.run`; only the comment in `internal/replication/task.go` is wrong |
 
 ---
 
