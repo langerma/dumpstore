@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path"
+	"slices"
 	"strings"
 
 	"dumpstore/internal/ansible"
@@ -42,13 +44,35 @@ type SSHKeyList struct {
 // CreateUserRequest is the POST /api/v1/users body.
 type CreateUserRequest struct {
 	Username    string `json:"username"`
-	Shell       string `json:"shell,omitempty" doc:"Login shell (default /bin/bash)"`
+	Shell       string `json:"shell,omitempty" doc:"Login shell: one listed in /etc/shells, or an installed no-login shell such as /usr/sbin/nologin (default: bash where listed — /bin/bash, or /usr/local/bin/bash on FreeBSD — else /bin/sh)"`
 	UID         string `json:"uid,omitempty" doc:"Numeric UID; empty lets the OS choose"`
 	Group       string `json:"group,omitempty" doc:"Primary group"`
 	Groups      string `json:"groups,omitempty" doc:"Comma-separated supplementary groups"`
 	Password    string `json:"password,omitempty" doc:"Plaintext password; must not contain newlines"`
 	CreateGroup bool   `json:"create_group,omitempty" doc:"Create the primary group (named after the user unless group is set)"`
 	SMBUser     bool   `json:"smb_user,omitempty" doc:"Also register the user with Samba"`
+}
+
+// defaultShell is the shell a new user gets when the request names none
+// (#315): bash where it is listed — /bin/bash on Linux, /usr/local/bin/bash
+// on FreeBSD once the bash package added itself to /etc/shells — else
+// /bin/sh, which stock FreeBSD has instead.
+func defaultShell() string {
+	shells := system.ListShells()
+	if slices.Contains(shells, "/bin/bash") {
+		return "/bin/bash"
+	}
+	for _, sh := range shells {
+		if path.Base(sh) == "bash" {
+			return sh
+		}
+	}
+	return "/bin/sh"
+}
+
+// errUnlistedShell explains a shell that ValidShell refused.
+func errUnlistedShell(sh string) error {
+	return fmt.Errorf("shell %q is not a login shell listed in /etc/shells or an installed no-login shell (nologin, false)", sh)
 }
 
 // createUser handles POST /api/v1/users
@@ -61,13 +85,16 @@ func (h *Handler) createUser(ctx context.Context, in struct {
 		return UserResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("username is required"))
 	}
 	if req.Shell == "" {
-		req.Shell = "/bin/bash"
+		req.Shell = defaultShell()
 	}
 	if !validUnixName(req.Username) {
 		return UserResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid username"))
 	}
 	if !validShellPath(req.Shell) {
 		return UserResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid shell path"))
+	}
+	if !system.ValidShell(req.Shell) {
+		return UserResult{}, errStatus(http.StatusBadRequest, errUnlistedShell(req.Shell))
 	}
 	if req.Group != "" && !validUnixName(req.Group) {
 		return UserResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid group name"))
@@ -191,11 +218,11 @@ func (h *Handler) deleteUser(ctx context.Context, in userParam) (UserResult, err
 // left unchanged, except user_groups: omitted leaves the supplementary groups
 // unchanged, "" removes them all (#267).
 type ModifyUserRequest struct {
-	Shell      string  `json:"shell,omitempty" doc:"Login shell"`
+	Shell      string  `json:"shell,omitempty" doc:"Login shell: one listed in /etc/shells or an installed no-login shell; the user's current shell is accepted unchanged"`
 	Group      string  `json:"group,omitempty" doc:"Primary group"`
 	UserGroups *string `json:"user_groups,omitempty" doc:"Comma-separated supplementary groups; replaces the current set. Omit to leave them unchanged; an empty string removes them all"`
 	Password   string  `json:"password,omitempty" doc:"Plaintext password; must not contain newlines"`
-	Home       string  `json:"home,omitempty" doc:"Home directory"`
+	Home       string  `json:"home,omitempty" doc:"Home directory: an absolute path in clean form, without . or .. segments"`
 	MoveHome   bool    `json:"move_home,omitempty" doc:"Move the contents of the old home directory to the new one"`
 	SMBSync    bool    `json:"smb_sync,omitempty" doc:"Also update the user's Samba password"`
 }
@@ -223,8 +250,8 @@ func (h *Handler) modifyUser(ctx context.Context, in struct {
 	if req.UserGroups != nil && !validUnixNameList(*req.UserGroups) {
 		return UserResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid supplementary group name"))
 	}
-	if req.Home != "" && !validShellPath(req.Home) {
-		return UserResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid home directory path"))
+	if req.Home != "" && !validHomePath(req.Home) {
+		return UserResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("invalid home directory path: must be absolute and clean, without . or .. segments"))
 	}
 	if req.Password != "" && !safePassword(req.Password) {
 		return UserResult{}, errStatus(http.StatusBadRequest, fmt.Errorf("password must not contain newline characters"))
@@ -239,6 +266,12 @@ func (h *Handler) modifyUser(ctx context.Context, in struct {
 	}
 	if target.UID < system.UIDMin() {
 		return UserResult{}, errStatus(http.StatusForbidden, fmt.Errorf("refusing to modify system user (uid %d < %d)", target.UID, system.UIDMin()))
+	}
+	// The edit dialog always sends the shell; an unchanged one passes even
+	// when it isn't listed (an account created by hand with /bin/sync), so
+	// editing other fields keeps working (#315).
+	if req.Shell != "" && req.Shell != target.Shell && !system.ValidShell(req.Shell) {
+		return UserResult{}, errStatus(http.StatusBadRequest, errUnlistedShell(req.Shell))
 	}
 
 	moveHome := "false"
