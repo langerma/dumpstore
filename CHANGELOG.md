@@ -4,6 +4,10 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Dataset destroy and rename run in-process like the other single-command writes (`zfs destroy -f [-r]`, `zfs rename`), not through a playbook: no Python startup, one op-log step named after the dataset (#228, part 1). The `zfs_dataset_destroy.yml` and `zfs_dataset_rename.yml` playbooks are removed.
+
 ### Fixed
 
 - Replication: releasing the holds an interrupted run left behind takes at most three `zfs` calls per 100 held snapshots at startup, instead of one `zfs release -r` per replication snapshot, held or not (#316). Holds with another tag are untouched, and the logged count is the number actually released (it counted every replication snapshot).
