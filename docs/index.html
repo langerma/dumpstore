@@ -692,10 +692,10 @@
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
-          <span class="pool-name">TLS</span>
-          <span class="health-badge badge-green">HTTPS</span>
+          <span class="pool-name">HTTPS</span>
+          <span class="health-badge badge-green">reverse proxy</span>
         </div>
-        <p>Self-signed, existing or ACME (lego) certificates. Renewal is manual for now (<a href="https://github.com/langerma/dumpstore/issues/190">#190</a>).</p>
+        <p>dumpstore serves plain HTTP; a reverse proxy in front (caddy, nginx, haproxy) provides HTTPS and its certificates. <a href="https://github.com/langerma/dumpstore/wiki/Installation#https-via-a-reverse-proxy">setup&nbsp;→</a></p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
@@ -758,7 +758,6 @@
     </div>
     <ul class="planned-list">
       <li><a href="https://github.com/langerma/dumpstore/issues/20">#20</a> <strong>ZFS native encryption</strong> — load and unload keys, show key status per dataset</li>
-      <li><a href="https://github.com/langerma/dumpstore/issues/190">#190</a> <strong>certificate renewal</strong> — renew Let's Encrypt certificates from dumpstore</li>
       <li><a href="https://github.com/langerma/dumpstore/issues/212">#212</a> <strong>proxy-fronted mode</strong> — unix-socket listener and tested reverse proxy + SSO setups</li>
       <li><a href="https://github.com/langerma/dumpstore/issues/89">#89</a> <strong>FreeBSD port</strong> — <code>sysutils/dumpstore</code> in the ports tree</li>
       <li><a href="https://github.com/langerma/dumpstore/issues/167">#167</a> <strong>OTEL read spans</strong> — child spans for the <code>zfs</code>/<code>zpool</code> read commands</li>
@@ -993,9 +992,9 @@ sudo ./dumpstore -addr :8080 -dir .</pre>
               <td class="muted">py3*-wsdd pkg</td>
             </tr>
             <tr>
-              <td>TLS / ACME<span class="opt-badge">optional</span></td>
-              <td class="muted">openssl; lego for ACME</td>
-              <td class="muted">openssl; lego for ACME</td>
+              <td>HTTPS<span class="opt-badge">optional</span></td>
+              <td class="muted">caddy, nginx or haproxy in front</td>
+              <td class="muted">caddy, nginx or haproxy pkg</td>
             </tr>
         </tbody>
       </table>
@@ -1013,7 +1012,7 @@ sudo ./dumpstore -addr :8080 -dir .</pre>
       Every command dumpstore runs, playbooks included, has a deadline, so a hung <code>zfs</code>, <code>ssh</code>, <code>systemctl</code> or rc.d script fails the request instead of blocking it; only long transfers run without one, as cancellable background jobs.
       Values handed to the Ansible playbooks (passwords included) travel in a root-only temporary file, not on the command line, and are marked <code>!unsafe</code> so Ansible never evaluates them as templates. Linux iSCSI CHAP credentials additionally travel through <code>targetcli</code>'s stdin, so no secret appears in any process's arguments, and every task that handles a secret runs with <code>no_log</code>, so it never reaches the op-log, the live event stream or the journal.
       dumpstore runs as root (required for ZFS). See <a href="https://github.com/langerma/dumpstore/blob/main/SECURITY.md" style="color:var(--accent)">SECURITY.md</a>
-      for notes on TLS and the recommended deployment topology.
+      for the recommended deployment behind a reverse proxy.
     </p>
   </section>
 

@@ -86,11 +86,6 @@ func TestReadEndpoints(t *testing.T) {
 				t.Errorf("auth/config username %v, want %q", u, adminUser)
 			}
 		}},
-		{"/api/v1/tls", func(t *testing.T, b []byte) {
-			if _, ok := decode[obj](t, b)["enabled"]; !ok {
-				t.Errorf("tls/status missing enabled: %s", b)
-			}
-		}},
 		{"/api/v1/datasets/acl-status", func(t *testing.T, b []byte) {
 			if _, ok := decode[map[string]bool](t, b)[testPool]; !ok {
 				t.Errorf("acl-status missing pool root %s: %s", testPool, truncate(b, 500))

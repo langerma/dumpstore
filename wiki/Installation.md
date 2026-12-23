@@ -14,7 +14,7 @@
 | SMB sharing (optional) | `samba` (`smbd`, `net`, `pdbedit`); Time Machine shares need the `fruit`/`catia`/`streams_xattr` VFS modules — `samba-vfs-modules` on Debian/Ubuntu (installed by default as a recommendation of `samba`, missing with `--no-install-recommends`), part of `samba` on RHEL/Fedora | `samba` pkg (the port builds its VFS modules in; no separate package) |
 | Windows discovery (optional) | `wsdd-server` (Debian/Ubuntu — the `wsdd` package alone has no service), `wsdd` elsewhere | `py3*-wsdd` pkg |
 | iSCSI (optional)       | `targetcli-fb` (`targetcli`)                              | built-in `ctld`                              |
-| TLS / ACME (optional)  | `openssl` (usually pre-installed); `lego` for ACME        | same                                         |
+| HTTPS (optional)       | a reverse proxy in front: `caddy`, `nginx` or `haproxy` (see [HTTPS via a reverse proxy](#https-via-a-reverse-proxy)) | same (`caddy`, `nginx`, `haproxy` pkgs) |
 | Build                  | Go 1.26+                                                  | Go 1.26+                                     |
 
 ZFS and Ansible are the hard runtime requirements — the server checks for `zfs`, `zpool`, and `ansible-playbook` in PATH at startup and refuses to start with a clear error if any is missing. Go is only needed to build (`make install` installs it if absent). On FreeBSD, the System tab warns when the ZFS kernel module is not loaded even though the userland tools are installed. The Installed Software card on the System tab shows which optional tools are present and which feature each one unlocks; dialogs for a feature whose tool is missing show an error. To export telemetry to an OTLP collector, see [Observability](#observability).
@@ -57,10 +57,9 @@ dnf install targetcli
 # FreeBSD — Windows network discovery
 pkg install -g 'py3*-wsdd'
 
-# ACME certificates via Let's Encrypt (lego) — only needed for --tls with ACME
-apt install lego      # Debian/Ubuntu, or a release binary from https://github.com/go-acme/lego/releases
-dnf install lego      # RHEL/Fedora
-pkg install lego      # FreeBSD
+# HTTPS: a reverse proxy in front of dumpstore — pick one (see "HTTPS via a reverse proxy")
+apt install caddy     # Debian/Ubuntu (universe); or nginx, haproxy
+pkg install caddy     # FreeBSD; or nginx, haproxy
 ```
 
 After installing Samba, click **Initialize Samba** in the SMB section of the Users & Groups tab. dumpstore backs up any existing config (`smb.conf` / `smb4.conf`) to `<file>.pre-dumpstore` and renders its own; SMB shares, home shares, and Time Machine targets are disabled until then. If wsdd is installed later, use **Manage** in the Windows Discovery section so its workgroup follows Samba's.
@@ -92,7 +91,7 @@ To upgrade, install the new package file; if the service is enabled, it is resta
 
 ```bash
 sudo apt remove dumpstore     # config and state stay
-sudo apt purge dumpstore      # additionally deletes /etc/dumpstore (password, TLS certs)
+sudo apt purge dumpstore      # additionally deletes /etc/dumpstore (password hash, settings)
 sudo dnf remove dumpstore     # rpm: /etc/dumpstore stays
 ```
 
@@ -147,11 +146,11 @@ The prompt reads from `/dev/tty` so it works correctly even when stdin is piped.
 
 ### No password configured
 
-If the config file is missing or has no `password_hash`, the service starts but **binds to loopback only** and logs a warning: `127.0.0.1:8080`, or with `--tls` `127.0.0.1:<tls-port>` and `127.0.0.1:<http-port>`. Run `--set-password` and restart to enable public binding.
+If the config file is missing or has no `password_hash`, the service starts but **binds to loopback only** (`127.0.0.1:8080`) and logs a warning. Run `--set-password` and restart to enable public binding.
 
 ### Config file reference
 
-`/etc/dumpstore/dumpstore.conf` (Linux) / `/usr/local/etc/dumpstore/dumpstore.conf` (FreeBSD), mode `0600`. dumpstore owns the file: every change from the UI (password, username, TLS, ACME) rewrites it whole from the running config, so keys it doesn't know are dropped and hand edits only take effect after a restart (#227).
+`/etc/dumpstore/dumpstore.conf` (Linux) / `/usr/local/etc/dumpstore/dumpstore.conf` (FreeBSD), mode `0600`. dumpstore owns the file: every change from the UI (password, username) rewrites it whole from the running config, so keys it doesn't know are dropped and hand edits only take effect after a restart (#227).
 
 ```json
 {
@@ -170,9 +169,8 @@ If the config file is missing or has no `password_hash`, the service starts but 
 | `session_ttl` | `24h` | How long a session cookie stays valid |
 | `trusted_proxies` | `[]` | CIDRs whose `X-Remote-User`, `X-Forwarded-For` (login rate limit per client) and `X-Forwarded-Proto` (`Secure` cookie) headers are trusted (#280) |
 | `unprotected_paths` | `["/metrics"]` | Paths that bypass auth (prefix match; requests with `.`/`..` segments, even percent-encoded, are refused). `/metrics` reveals the exact version via `dumpstore_build_info`; set `[]` to require auth (#280) — only a missing key gets the default (#227) |
-| `tls_enabled` | `false` | Set to `true` by every TLS action in the UI; informational only — HTTPS starts only with `--tls` (see [TLS / HTTPS](#tls--https)) |
-| `tls_cert_path` / `tls_key_path` | — | PEM certificate and key served with `--tls` |
-| `acme_enabled` / `acme_email` / `acme_domain` | — | Read at startup, but currently **not written** by *Let's Encrypt (ACME)* — the UI keeps them in memory only, so *Renew (ACME)* stops working after a restart |
+
+Files from before #190 may still contain `tls_*` and `acme_*` keys: they are ignored with a warning and dropped at the next settings change (see [Upgrading from a version with built-in TLS](#upgrading-from-a-version-with-built-in-tls)).
 
 ### Reverse proxy delegation
 
@@ -213,42 +211,80 @@ Go to **Users & Groups → Authentication** and use the Change Password or Chang
 
 ---
 
-## TLS / HTTPS
+## HTTPS via a reverse proxy
 
-dumpstore serves plain HTTP on `-addr` by default. HTTPS is a two-step setup: put a certificate in place, then restart dumpstore with `--tls`.
+dumpstore serves **plain HTTP** on `-addr` (default `:8080`). It has no built-in TLS: HTTPS comes from a reverse proxy in front of it, which also owns the certificate (#190). Any proxy works; below are minimal setups for Caddy, nginx and HAProxy, each checked on the Ubuntu 24.04 dev VM (login, `%2F` paths, the live-update stream, a spoofed `X-Remote-User` refused).
 
-**1. Certificate** — **Users & Groups → TLS / HTTPS** offers three ways; each writes the paths into `dumpstore.conf`:
+**On the dumpstore side:**
 
-| Action | What it does |
-|---|---|
-| *Generate self-signed* | ECDSA P-256 certificate valid 10 years for the given hostname (CN + DNS SAN), written as `cert.pem` / `key.pem` (key `0600`) to `<config dir>/tls` by default |
-| *Load existing cert* | Uses a certificate and key already on disk (e.g. from your own CA or certbot) |
-| *Let's Encrypt (ACME)* | Runs [`lego`](https://go-acme.github.io/lego/) with the **TLS-ALPN-01** challenge: Let's Encrypt must reach this host on **port 443**, and nothing — including dumpstore itself — may be listening there while it runs. Certificates go to `<config dir>/tls/acme/certificates/<domain>.crt` / `.key` |
+- With the proxy on the same host, bind dumpstore to loopback so plain HTTP never reaches the network: `-addr 127.0.0.1:8080` (see [Service configuration](#service-configuration)). With the proxy on another host, firewall port 8080 so only the proxy reaches it.
+- Optional: add the proxy's address to `trusted_proxies` in `dumpstore.conf`. dumpstore then marks the session cookie `Secure` (from `X-Forwarded-Proto`) and rate-limits logins per client (from `X-Forwarded-For`) instead of per proxy (#280). It also accepts `X-Remote-User` from that address as the logged-in user, so the proxy **must remove** any `X-Remote-User` a client sends; every snippet below does. Read the [same-host caveat](#reverse-proxy-delegation) before trusting `127.0.0.1/32`.
 
-**2. Restart with `--tls`** — HTTPS starts only when the `--tls` flag is set *and* both cert paths are configured; otherwise dumpstore keeps serving HTTP on `-addr`. With `--tls`, `-addr` is ignored: HTTPS listens on `--tls-port` (default `443`) and a redirect server on `--http-port` (default `80`) answers every plain-HTTP request with `301` to `https://`.
+**What the proxy must do:** forward the path without decoding `%2F` ([details](#reverse-proxy-keep-2f-encoded)), keep the live-update stream (`/api/v1/events`, Server-Sent Events) open and unbuffered, and remove a client's `X-Remote-User`.
 
-```bash
-# Linux: add --tls to ExecStart
-sudo systemctl edit dumpstore
-# [Service]
-# ExecStart=
-# ExecStart=/usr/local/lib/dumpstore/dumpstore --tls -dir /usr/local/lib/dumpstore -config /etc/dumpstore/dumpstore.conf
-sudo systemctl daemon-reload && sudo systemctl restart dumpstore
+### Caddy
+
+Caddy gets and renews a certificate by itself: from Let's Encrypt for a public name, or from its own local CA with `tls internal` for a LAN-only box. It sets `X-Forwarded-For` / `X-Forwarded-Proto` and streams Server-Sent Events without extra settings.
+
+```caddy
+nas.example.com {
+	# tls internal    # LAN-only name: Caddy's own CA instead of Let's Encrypt
+	reverse_proxy 127.0.0.1:8080 {
+		header_up -X-Remote-User
+	}
+}
 ```
 
-On FreeBSD, pass the flags through `dumpstore_args`:
+### nginx
 
-```bash
-sysrc dumpstore_args="--tls"            # or: "--tls --tls-port 8443 --http-port 8080"
-service dumpstore restart
+The certificate comes from elsewhere (certbot, acme.sh, your own CA). `proxy_pass` must have no path, not even a trailing `/`, or nginx decodes `%2F`.
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name nas.example.com;
+    ssl_certificate     /etc/ssl/dumpstore/fullchain.pem;
+    ssl_certificate_key /etc/ssl/dumpstore/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;            # no trailing slash, no path
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Remote-User "";           # never pass a client's header on
+        proxy_buffering off;                         # live updates (Server-Sent Events)
+        proxy_read_timeout 1h;
+    }
+}
 ```
 
-Things to know:
+### HAProxy
 
-- **The certificate is loaded once at startup.** After replacing or renewing it, restart dumpstore.
-- **ACME renewal is manual, and in practice has to happen outside dumpstore.** There is no renewal timer. The *Renew (ACME)* action (`POST /api/v1/tls/acme/renew`, renews when fewer than 30 days remain) only works until dumpstore restarts — the ACME settings are not saved to `dumpstore.conf` — and HTTPS needs a restart. It also uses TLS-ALPN-01 on port 443, which fails while dumpstore itself serves HTTPS there. Renew the 90-day certificate with `lego renew` directly (e.g. from cron, with its HTTP-01 or DNS-01 challenge, `--path <config dir>/tls/acme`) and restart dumpstore afterwards. If ACME matters to you, a certificate managed by your reverse proxy or certbot plus *Load existing cert* is the more robust setup.
-- Behind a reverse proxy, terminate TLS at the proxy instead and leave dumpstore on HTTP (see [Reverse proxy delegation](#reverse-proxy-delegation)).
+The certificate and its key go into one PEM file. `timeout server` must outlast the live-update stream.
 
+```haproxy
+frontend https
+    mode http
+    bind :443 ssl crt /etc/haproxy/certs/nas.pem
+    option forwardfor
+    http-request set-header X-Forwarded-Proto https
+    http-request del-header X-Remote-User
+    default_backend dumpstore
+
+backend dumpstore
+    mode http
+    timeout server 1h
+    server dumpstore 127.0.0.1:8080
+```
+
+These are minimal, not hardened, setups. Tested reference setups with SSO in front are planned in [#212](https://github.com/langerma/dumpstore/issues/212).
+
+### Upgrading from a version with built-in TLS
+
+Releases before #190 could serve HTTPS themselves (`--tls`, a self-signed or existing certificate, Let's Encrypt via lego). Those are gone:
+
+- `--tls`, `--tls-port` and `--http-port` are still accepted, so an existing unit file or `dumpstore_args` keeps working, but they are ignored: dumpstore logs a warning and serves plain HTTP on `-addr`. Remove them, and put a proxy in front.
+- `tls_*` and `acme_*` keys in `dumpstore.conf` are ignored with a warning and dropped at the next settings change. Certificates under `<config dir>/tls` are left in place; point the proxy at them or delete them.
 ---
 
 ## Run without installing
@@ -264,14 +300,12 @@ sudo ./dumpstore -addr :8080 -dir .
 
 | Flag | Default | Description |
 |---|---|---|
-| `-addr` | `:8080` | Listen address for HTTP. Forced to `127.0.0.1:8080` while no password is configured; ignored with `--tls` |
+| `-addr` | `:8080` | Listen address (plain HTTP; HTTPS comes from a [reverse proxy](#https-via-a-reverse-proxy)). Forced to `127.0.0.1:8080` while no password is configured |
 | `-dir` | executable's directory | Base directory containing `playbooks/` and `static/` |
-| `-config` | `/etc/dumpstore/dumpstore.conf` (Linux), `/usr/local/etc/dumpstore/dumpstore.conf` (FreeBSD) | Config file (auth, TLS) |
+| `-config` | `/etc/dumpstore/dumpstore.conf` (Linux), `/usr/local/etc/dumpstore/dumpstore.conf` (FreeBSD) | Config file (authentication) |
 | `-state-dir` | `/var/lib/dumpstore` (Linux), `/var/db/dumpstore` (FreeBSD) | Job records and replication tasks; `make dev` points it into the repo (`.cache/dev/state`) |
 | `-set-password` | `false` | Prompt for a new admin password, write its hash to `-config`, and exit |
-| `-tls` | `false` | Serve HTTPS with the configured certificate (see [TLS / HTTPS](#tls--https)) |
-| `-tls-port` | `443` | HTTPS port when `--tls` is set |
-| `-http-port` | `80` | Port of the HTTP → HTTPS redirect server when `--tls` is set |
+| `-tls`, `-tls-port`, `-http-port` | — | Removed with built-in TLS (#190): accepted so old unit files keep starting, ignored with a warning |
 | `-debug` | `false` | Log at debug level |
 | `-log-stdout` | `true` | Write logs to stdout (journald / log file); set `false` only when shipping logs via OTLP (see [Observability](#observability)) |
 | `-version` | — | Print the version and exit |
@@ -303,8 +337,8 @@ The rc script is installed to `/usr/local/etc/rc.d/dumpstore`. To customise, add
 dumpstore_enable="YES"
 dumpstore_addr=":9090"
 dumpstore_dir="/usr/local/lib/dumpstore"
-# optional: extra dumpstore flags (--tls, --tls-port, --http-port, -debug, -log-stdout=false)
-dumpstore_args="--tls"
+# optional: extra dumpstore flags (e.g. -debug, -log-stdout=false)
+dumpstore_args="-debug"
 # optional: OpenTelemetry export (no-op when unset)
 dumpstore_env="OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.example:4318"
 ```
@@ -348,7 +382,7 @@ This stops and removes the service and `/usr/local/lib/dumpstore`. It deliberate
 
 | What | Linux | FreeBSD |
 |------|-------|---------|
-| Config: admin password hash, TLS settings, usershares | `/etc/dumpstore/` | `/usr/local/etc/dumpstore/` |
+| Config: admin password hash and settings, usershares | `/etc/dumpstore/` | `/usr/local/etc/dumpstore/` |
 | State: job records, replication tasks, auto-snapshot takeover records | `/var/lib/dumpstore/` | `/var/db/dumpstore/` |
 | Rendered service configs, still used by Samba/wsdd/ctld | `/etc/samba/smb.conf`, `/etc/default/wsdd` | `/usr/local/etc/smb4.conf`, `/etc/ctl.conf` |
 | The originals from before *Initialize* | `smb.conf.pre-dumpstore` | `smb4.conf.pre-dumpstore`, `ctl.conf.pre-dumpstore` |

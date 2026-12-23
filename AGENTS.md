@@ -148,7 +148,7 @@ The service unit stays with the OS: dumpstore never writes a systemd unit or an 
 | iSCSI (FreeBSD) | ✅ full | `/etc/ctl.conf` — rendered from `internal/iscsi/ctl.conf.tmpl`, init gate `POST /api/v1/iscsi/init` (backup `ctl.conf.pre-dumpstore`) |
 | iSCSI (Linux) | ✅ via CLI | `targetcli saveconfig` |
 | Scrub schedules | ✅ full | dumpstore's state (`scrub-schedules.json`), run by `internal/scrub` on the built-in scheduler; `/etc/default/zfs` and `periodic.conf` are never written, only read (#223) |
-| TLS / auth settings | ✅ full | `dumpstore.conf` — written whole by Go (`auth.Config.Persist`) under the config lock; no playbook patches it (#227) |
+| Auth settings | ✅ full | `dumpstore.conf` — written whole by Go (`auth.Config.Persist`) under the config lock; no playbook patches it (#227). No TLS: HTTPS comes from a reverse proxy in front (#190) |
 | OS auto-snapshot daemons | switched off, not owned | takeover disables zfs-auto-snapshot timers or renames its cron files (Linux) and sets the zfs-periodic switches to `NO` with `sysrc -f` (FreeBSD), recording exactly what it changed in the state dir; release restores only what was recorded (#197, #228) |
 | Users/Groups | — | OS is source of truth (`useradd`/`groupadd`) |
 
@@ -171,7 +171,7 @@ Idempotent mutations of config files, service state, and OS-managed resources (s
 **Data-plane writes → `internal/jobs` manager (direct exec)**
 Long-running streaming operations like `zfs send | zfs recv` use `exec.Command` via `internal/jobs.Manager`, not Ansible. They can run for hours, far past any reasonable HTTP timeout, and need fire-and-forget dispatch with separate cancellation and durable status tracking. Ansible's request/response model and idempotency aren't a fit. The manager has two entry points: `Run(ctx, type, argv)` for single-process jobs, and `RunPipeline(ctx, type, left, right)` for two-process pipelines wired with an `os.Pipe` (no shell — keeps the runtime free of any `bash`/`dash`/`pipefail` portability concerns). Children are spawned in their own process group; cancel signals the whole group. The manager captures bounded stdout/stderr tails, persists job records under `internal/platform.StateDir(goos) + "/jobs"`, marks any job that was running at shutdown as `interrupted`, and publishes `jobs.update` SSE events on every state change.
 
-Do not change this split without a good reason — the ops side keeps single-shot commands free of Python startup overhead and validator duplication; the Ansible side stays only where config-file rendering/service orchestration genuinely helps; the jobs side keeps long transfers from blocking HTTP. Ansible is a hard runtime dependency: `main.go` refuses to start without `ansible-playbook`, and the config/OS-resource features (SMB, users/groups, TLS, ACLs, dataset create/property playbooks, service control) use it.
+Do not change this split without a good reason — the ops side keeps single-shot commands free of Python startup overhead and validator duplication; the Ansible side stays only where config-file rendering/service orchestration genuinely helps; the jobs side keeps long transfers from blocking HTTP. Ansible is a hard runtime dependency: `main.go` refuses to start without `ansible-playbook`, and the config/OS-resource features (SMB, users/groups, ACLs, dataset create/property playbooks, service control) use it.
 
 ### Adding a new operation
 
@@ -265,7 +265,7 @@ Do not change this split without a good reason — the ops side keeps single-sho
 | `internal/api/refguard.go` | Reference guard (#183): refuses destroy/rename/mountpoint changes while shares, iSCSI targets or replication tasks still reference a dataset |
 | `internal/api/autosnap_handlers.go` | Auto-snapshot status, takeover/release of the OS auto-snapshot daemon |
 | `internal/api/replication_handlers.go`, `jobs_handlers.go` | Replication task CRUD/run/history; background job list/get/cancel/remove |
-| `internal/api/auth_handlers.go`, `tls_handlers.go`, `service_handlers.go` | Password/username change; TLS status, self-signed, config, ACME; service status and control |
+| `internal/api/auth_handlers.go`, `service_handlers.go` | Password/username change; service status and control |
 | `internal/api/device_handlers.go` | Block device list, `zpool replace`, device offline/online |
 | `internal/blockdev/blockdev.go` | `List` — physical block devices (`/sys/block` on Linux, `geom disk list` on FreeBSD); `MarkInUse` — best-effort vdev→device matching |
 | `internal/api/user_handlers.go` | User + group handlers, SSH key management |

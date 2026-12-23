@@ -307,7 +307,6 @@ install-go:
 	fi
 
 check-prereqs: install-go install-ansible
-	@command -v lego >/dev/null 2>&1 || echo "  [warn] lego not found — ACME cert issuance will not be available"
 
 install-ansible:
 	@if command -v ansible-playbook >/dev/null 2>&1; then \

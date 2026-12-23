@@ -84,7 +84,6 @@ overrides:
       - nfs-kernel-server
       - targetcli-fb
       - wsdd-server
-      - lego
     scripts:
       postinstall: contrib/packaging/scripts/postinstall
       preremove: contrib/packaging/scripts/preremove

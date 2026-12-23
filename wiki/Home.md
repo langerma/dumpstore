@@ -40,7 +40,7 @@ dumpstore **manages** ZFS and sharing (SMB, NFS, iSCSI, wsdd, and the local user
 
 **Security & operation**
 - argon2id password login with rate limiting, or delegation to a trusted reverse proxy; cross-site writes refused
-- TLS with self-signed, existing or ACME certificates (ACME renewal is manual for now, [#190](https://github.com/langerma/dumpstore/issues/190))
+- HTTPS through a reverse proxy in front (caddy, nginx, haproxy): dumpstore serves plain HTTP and leaves certificates to the proxy
 - Every write streams its own progress to the op-log, and its result survives a dropped connection
 - Live updates over Server-Sent Events, with polling as a fallback
 
@@ -75,7 +75,7 @@ Contributions are welcome. See [CONTRIBUTING.md](https://github.com/langerma/dum
 
 ## Pages
 
-- [[Installation]] — requirements, install options, authentication, TLS/HTTPS, command-line flags, service configuration, versioning
+- [[Installation]] — requirements, install options, authentication, HTTPS via a reverse proxy, command-line flags, service configuration, versioning
 - [[Observability]] — Prometheus metrics reference, OpenTelemetry setup (traces, logs, metrics), log and audit format
 - [[Architecture]] — execution lanes, service ownership, frontend, observability internals, project layout, testing
 - [[API Reference]] — every endpoint with request/response examples, and the SSE event stream

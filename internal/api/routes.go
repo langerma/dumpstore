@@ -150,7 +150,6 @@ func NewRegistry(mux *http.ServeMux) *apispec.Registry {
 		"smb":          "Samba: shares, users, [homes], Time Machine and wsdd",
 		"snapshots":    "Snapshots: create, destroy, clone, send, diff",
 		"system":       "Host information, network, SMART and dumpstore version",
-		"tls":          "HTTPS certificate and ACME configuration",
 		"users":        "Local Unix users and their SSH keys",
 	}
 	reg.Names = map[reflect.Type]string{
@@ -163,7 +162,6 @@ func NewRegistry(mux *http.ServeMux) *apispec.Registry {
 		reflect.TypeFor[replicationRequest]():         "ReplicationTaskInput",
 		reflect.TypeFor[iscsi.Target]():               "ISCSITarget",
 		reflect.TypeFor[blockdev.Device]():            "BlockDevice",
-		reflect.TypeFor[tlsStatusResponse]():          "TLSStatus",
 		reflect.TypeFor[autoSnapshotStatusResponse](): "AutoSnapshotStatus",
 	}
 	return reg
@@ -321,15 +319,10 @@ func (h *Handler) RegisterRoutes(reg *apispec.Registry) {
 	handle(reg, route("POST /api/v1/iscsi/init", "iscsi.init", "Initialise ctld: back up and take over /etc/ctl.conf (FreeBSD)",
 		fails(http.StatusBadRequest), describe("400 on Linux (targetcli needs no initialisation); 501 when ctld is not installed.")), h.initISCSI)
 
-	// Services, TLS, auth
+	// Services, auth
 	handle(reg, route("GET /api/v1/services", "services.list", "Status of managed services"), h.getServices)
 	handle(reg, route("POST /api/v1/services/{service}/{action}", "services.control", "Start, stop, restart, enable or disable a service",
 		fails(http.StatusBadRequest, http.StatusNotFound, http.StatusConflict), describe("409 when the service is not installed on this host.")), h.mutateService)
-	handle(reg, route("GET /api/v1/tls", "tls.get", "TLS configuration and certificate details"), h.getTLSStatus)
-	handle(reg, route("PATCH /api/v1/tls", "tls.update", "Use an existing certificate and key", fails(http.StatusBadRequest)), h.tlsSetConfig)
-	handle(reg, route("POST /api/v1/tls/self-signed", "tls.generateSelfSigned", "Generate a self-signed certificate", fails(http.StatusBadRequest)), h.tlsGenCert)
-	handle(reg, route("POST /api/v1/tls/acme/issue", "tls.acmeIssue", "Issue a certificate via ACME", fails(http.StatusBadRequest)), h.tlsAcmeIssue)
-	handle(reg, route("POST /api/v1/tls/acme/renew", "tls.acmeRenew", "Renew the ACME certificate", fails(http.StatusBadRequest)), h.tlsAcmeRenew)
 	handle(reg, route("PUT /api/v1/auth/password", "auth.setPassword", "Change the admin password (ends all sessions)",
 		fails(http.StatusBadRequest, http.StatusUnauthorized), describe("401 when the current password is wrong. Every session ends, the caller's included, so a cookie issued under the old password can't outlive it.")), h.changePassword)
 	handle(reg, route("PUT /api/v1/auth/username", "auth.setUsername", "Change the admin username (ends all sessions)",

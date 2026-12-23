@@ -78,14 +78,11 @@ func parseHop(s string) net.IP {
 	return nil
 }
 
-// isHTTPS reports whether the client's connection is HTTPS: TLS terminated
-// here, or at a trusted proxy that says so in X-Forwarded-Proto. It decides
-// the session cookie's Secure flag, which a TLS-terminating proxy setup
-// (the recommended one, #212) otherwise never got (#280).
+// isHTTPS reports whether the client's connection is HTTPS. dumpstore
+// serves plain HTTP (built-in TLS was removed, #190), so it is HTTPS only at
+// a trusted proxy that terminates TLS and says so in X-Forwarded-Proto. It
+// decides the session cookie's Secure flag (#280).
 func (tp trustedProxies) isHTTPS(r *http.Request) bool {
-	if r.TLS != nil {
-		return true
-	}
 	if !tp.fromProxy(r) {
 		return false
 	}

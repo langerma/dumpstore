@@ -24,13 +24,13 @@ sudo service dumpstore restart
 
 If no password is configured the service binds to `127.0.0.1` only and logs a warning.
 
-Every listener (HTTP, HTTPS and the HTTP→HTTPS redirect) limits how long a client may take to send its request headers (10 s) and how long an idle keep-alive connection stays open (120 s), so a slow client can't hold connections open indefinitely before logging in. JSON request bodies are capped at 1 MiB (`413` above that) (#280).
+The listener limits how long a client may take to send its request headers (10 s) and how long an idle keep-alive connection stays open (120 s), so a slow client can't hold connections open indefinitely before logging in. JSON request bodies are capped at 1 MiB (`413` above that) (#280).
 
 ---
 
-## TLS / plaintext credentials
+## HTTPS / plaintext credentials
 
-dumpstore does **not** enforce HTTPS at the application layer. The session cookie and several API endpoints accept passwords in the request body:
+dumpstore serves **plain HTTP** only; it has no built-in TLS (removed in #190). HTTPS comes from a reverse proxy in front of it. The session cookie and several API endpoints accept passwords in the request body:
 
 - `POST /auth/login` — admin password
 - `PUT /api/v1/auth/password` — admin password change
@@ -39,16 +39,13 @@ dumpstore does **not** enforce HTTPS at the application layer. The session cooki
 - `PUT /api/v1/smb/users/{name}` — Samba password
 - `POST /api/v1/iscsi/targets` — iSCSI CHAP secret (`chap_password`)
 
-Without TLS these credentials travel in plaintext.
+Without HTTPS in front these credentials travel in plaintext.
 
 **Recommended mitigations (pick one):**
 
-1. **Reverse proxy with TLS termination** — put dumpstore behind nginx, Caddy, or Traefik and only expose the proxy over HTTPS. The proxy handles certificate management; dumpstore stays on `127.0.0.1`.
+1. **Reverse proxy with TLS termination** — put dumpstore behind Caddy, nginx or HAProxy and only expose the proxy over HTTPS. The proxy handles certificate management; dumpstore stays on `127.0.0.1` (`-addr 127.0.0.1:8080`). The proxy must remove a client's `X-Remote-User` header if its address is in `trusted_proxies`. Tested minimal setups for all three are on the wiki's Installation page ("HTTPS via a reverse proxy").
 2. **SSH tunnel** — `ssh -L 8080:localhost:8080 nas-host` and access via `http://localhost:8080`. No certificate required.
 3. **VPN** — restrict access to a WireGuard or OpenVPN network you already trust.
-4. **Built-in TLS** — start dumpstore with `--tls` and set `tls_cert_path` / `tls_key_path` in the config file (self-signed generation, an existing certificate, or ACME via `lego` from the UI). HTTPS listens on `--tls-port` (443) and `--http-port` (80) redirects to it. The certificate is loaded at startup, so restart after changing it. See the wiki's Installation page.
-
-The redirect on port 80 keeps the request's `Host` only when the certificate covers that name or address, or when it is the address the request arrived on. Anything else is redirected to that local address instead, so a forged `Host` header can't turn the redirect into a pointer to another site (#280).
 
 ---
 

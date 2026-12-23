@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -34,9 +37,9 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 // Config holds all authentication configuration persisted to disk.
 //
 // One Config is shared by internal/auth (login, session identity) and
-// internal/api (password, username and TLS changes), so every access to the
-// fields that change at runtime — Username, PasswordHash and the TLS/ACME
-// settings — goes through View or Update (#270). SessionTTL, TrustedProxies
+// internal/api (password and username changes), so every access to the
+// fields that change at runtime — Username and PasswordHash — goes through
+// View or Update (#270). SessionTTL, TrustedProxies
 // and UnprotectedPaths are fixed after load and read directly.
 type Config struct {
 	mu sync.RWMutex
@@ -52,16 +55,6 @@ type Fields struct {
 	SessionTTL       Duration `json:"session_ttl"`
 	TrustedProxies   []string `json:"trusted_proxies"`
 	UnprotectedPaths []string `json:"unprotected_paths"`
-
-	// TLS configuration
-	TLSEnabled  bool   `json:"tls_enabled"`
-	TLSCertPath string `json:"tls_cert_path"`
-	TLSKeyPath  string `json:"tls_key_path"`
-
-	// ACME (Let's Encrypt via lego)
-	ACMEEnabled bool   `json:"acme_enabled"`
-	ACMEEmail   string `json:"acme_email"`
-	ACMEDomain  string `json:"acme_domain"`
 }
 
 // View calls fn with the config read-locked. fn must not retain c.
@@ -81,9 +74,8 @@ func (c *Config) Update(fn func(c *Config)) {
 // Persist applies mutate and writes the whole file to path, all under the
 // write lock, so concurrent changes are serialised and the file always
 // matches memory (#227). dumpstore.conf used to be patched key by key by
-// three playbooks plus Go, with no shared lock — a password change racing
-// a TLS change could lose one of them — and the ACME settings were never
-// written at all. If the write fails, the previous values are restored.
+// three playbooks plus Go, with no shared lock, so concurrent changes could
+// lose one another. If the write fails, the previous values are restored.
 func (c *Config) Persist(path string, mutate func(c *Config)) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -125,12 +117,37 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	defer f.Close()
 
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
 	var cfg Config
-	if err := json.NewDecoder(f).Decode(&cfg); err != nil {
+	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	if keys := removedTLSKeys(raw); len(keys) > 0 {
+		slog.Warn("built-in TLS was removed (#190): these dumpstore.conf settings are ignored and dropped at the next settings change; put a reverse proxy in front for HTTPS",
+			"keys", strings.Join(keys, " "))
 	}
 	cfg.defaults()
 	return &cfg, nil
+}
+
+// removedTLSKeys returns the TLS and ACME settings of the built-in TLS that
+// #190 removed, if the config file still has them. Unknown keys are ignored
+// when decoding; these get a warning so the admin knows HTTPS is gone.
+func removedTLSKeys(raw []byte) []string {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(raw, &m) != nil {
+		return nil
+	}
+	var keys []string
+	for _, k := range []string{"tls_enabled", "tls_cert_path", "tls_key_path", "acme_enabled", "acme_email", "acme_domain"} {
+		if _, ok := m[k]; ok {
+			keys = append(keys, k)
+		}
+	}
+	return keys
 }
 
 // SaveConfig writes cfg to path atomically (temp file + rename).
