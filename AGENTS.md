@@ -109,7 +109,7 @@ make vm-linux-start       # Lima VM: Ubuntu 24.04 + ZFS + Ansible (UI on :8080);
 make vm-linux-deploy      # pack the tree, copy it in, `make install` inside the VM
 make vm-linux-ssh         # shell in the VM
 make test-integration     # drive the deployed instance over HTTP (see tests/integration/README.md)
-make vm-freebsd-start     # FreeBSD 15 VM (UI on :8081); then make vm-freebsd-deploy
+make vm-freebsd-start     # FreeBSD 15 VM (UI on :8081, or VM_FREEBSD_PORT=18081); then make vm-freebsd-deploy
 make vm-linux-verify      # fail if VM provisioning is incomplete (tools, tank pool); FreeBSD: vm-freebsd-verify
 make openapi              # regenerate api/openapi.json after route/type changes
 make screenshots          # regenerate screenshots/ against the Linux VM

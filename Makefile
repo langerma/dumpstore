@@ -259,7 +259,7 @@ ci-integration: vm-linux-start vm-linux-verify vm-linux-deploy
 # FreeBSD VM suite, as strict as the Linux one: provisioning verified, every
 # tool required.
 ci-freebsd: vm-freebsd-start vm-freebsd-verify vm-freebsd-deploy
-	DUMPSTORE_URL=http://localhost:8081 DUMPSTORE_VM=$(VM_FREEBSD) \
+	DUMPSTORE_URL=http://127.0.0.1:$(VM_FREEBSD_PORT) DUMPSTORE_VM=$(VM_FREEBSD) \
 	DUMPSTORE_TEST_DISKS=/dev/vtbd2,/dev/vtbd3,/dev/vtbd4 \
 	DUMPSTORE_REQUIRE_TOOLS=1 $(MAKE) --no-print-directory test-integration
 
@@ -267,7 +267,8 @@ ci-freebsd: vm-freebsd-start vm-freebsd-verify vm-freebsd-deploy
 # Fake CLI stubs in dev/bin/ intercept zfs, zpool, and ansible-playbook.
 # make dev keeps its config and state in .cache/dev/, so it runs without root
 # (the default state dir is /var/lib/dumpstore). The first run asks for a
-# password for the dev UI. Port 8090: the Lima VMs forward 8080 and 8081.
+# password for the dev UI. Port 8090: the Lima VMs forward 8080 and 8081
+# (VM_FREEBSD_PORT).
 # DEV_ANSIBLE=ignored|fail makes the ansible-playbook stub report an ignored
 # or a failed step (see dev/bin/ansible-playbook) (#279).
 DEV_PORT ?= 8090
@@ -374,11 +375,18 @@ install: check-prereqs build
 # ---------------------------------------------------------------------------
 # Dev VMs (Lima — requires: brew install lima)
 # Linux UI:  http://localhost:8080
-# FreeBSD UI: http://localhost:8081
+# FreeBSD UI: http://localhost:8081 (another port: VM_FREEBSD_PORT=18081)
 # ---------------------------------------------------------------------------
 
 VM_LINUX   := dumpstore-linux
 VM_FREEBSD := dumpstore-freebsd
+
+# Host port of the FreeBSD VM's UI. Pass the same value to every vm-freebsd-*
+# target, or export it.
+VM_FREEBSD_PORT ?= 8081
+# Matches this VM's tunnel on any port. [s]sh keeps pkill from matching the
+# shell that runs it.
+VM_FREEBSD_TUNNEL := [s]sh .*/$(VM_FREEBSD)/ssh.config .*:127.0.0.1:8080 -N
 
 # Scratch disks the integration suite uses (DUMPSTORE_TEST_DISKS defaults).
 VM_LINUX_TEST_DISKS   := /dev/vdc /dev/vdd /dev/vde
@@ -486,15 +494,19 @@ vm-freebsd-start:
 	  limactl create --name=$(VM_FREEBSD) dev/lima-freebsd.yaml; \
 	  limactl start $(VM_FREEBSD); \
 	fi
-	@echo "==> Setting up port forwarding (localhost:8081 -> VM:8080)..."
-	@ssh -F $(HOME)/.lima/$(VM_FREEBSD)/ssh.config \
-	  -L 8081:127.0.0.1:8080 -N -f -o ExitOnForwardFailure=yes \
-	  lima-$(VM_FREEBSD) 2>/dev/null || true
-	@echo "==> FreeBSD VM ready. UI will be at http://localhost:8081 after deploy."
+	@echo "==> Setting up port forwarding (127.0.0.1:$(VM_FREEBSD_PORT) -> VM:8080)..."
+	@pkill -f "$(VM_FREEBSD_TUNNEL)" && sleep 1 || true
+	@ssh -F $(HOME)/.lima/$(VM_FREEBSD)/ssh.config -o ControlMaster=no -o ControlPath=none \
+	  -o ExitOnForwardFailure=yes -L 127.0.0.1:$(VM_FREEBSD_PORT):127.0.0.1:8080 -N -f \
+	  lima-$(VM_FREEBSD) || { \
+	  echo "error: cannot forward 127.0.0.1:$(VM_FREEBSD_PORT) to the VM. If the port is in use," >&2; \
+	  echo "  choose another one: make $(firstword $(MAKECMDGOALS)) VM_FREEBSD_PORT=18081" >&2; \
+	  exit 1; }
+	@echo "==> FreeBSD VM ready. UI will be at http://localhost:$(VM_FREEBSD_PORT) after deploy."
 	@echo "    Run: make vm-freebsd-deploy"
 
 vm-freebsd-stop:
-	@pkill -f "ssh.*8081:127.0.0.1:8080" 2>/dev/null || true
+	@pkill -f "$(VM_FREEBSD_TUNNEL)" || true
 	limactl stop $(VM_FREEBSD)
 
 vm-freebsd-ssh:
@@ -532,7 +544,7 @@ vm-freebsd-deploy:
 	   PATH=/usr/local/go/bin:/usr/local/bin:$$PATH make install \
 	     >/tmp/dumpstore-install.log 2>&1 </dev/null; \
 	   rc=$$?; cat /tmp/dumpstore-install.log; exit $$rc'
-	@echo "==> Deployed. Open http://localhost:8081  (admin / admin)"
+	@echo "==> Deployed. Open http://localhost:$(VM_FREEBSD_PORT)  (admin / admin)"
 
 vm-freebsd-destroy:
 	limactl delete --force $(VM_FREEBSD) || true

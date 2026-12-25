@@ -91,7 +91,15 @@ func TestMain(m *testing.M) {
 	for {
 		resp, err := client.Get(baseURL + "/login")
 		if err == nil {
+			body, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
+			// Another service on the port would fail every test with
+			// misleading errors.
+			if !strings.Contains(string(body), "<title>dumpstore") {
+				fmt.Fprintf(os.Stderr, "%s is not dumpstore (GET /login: status %d): another service uses this port\n",
+					baseURL, resp.StatusCode)
+				os.Exit(1)
+			}
 			break
 		}
 		if time.Now().After(deadline) {
