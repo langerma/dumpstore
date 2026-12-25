@@ -28,15 +28,14 @@ additionalDisks:
     format: false
 
 # Digests from the release's CHECKSUM.SHA256 (#234); bump with the release.
-# download.freebsd.org drops superseded releases, the archive keeps them. The
-# archive has no valid HTTPS certificate; Lima verifies the digest.
+# download.freebsd.org drops old releases (404): move to the current one then.
 images:
-  - location: "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/old-releases/VM-IMAGES/15.0-RELEASE/aarch64/Latest/FreeBSD-15.0-RELEASE-arm64-aarch64-BASIC-CLOUDINIT-zfs.qcow2.xz"
+  - location: "https://download.freebsd.org/releases/VM-IMAGES/15.2-RELEASE/aarch64/Latest/FreeBSD-15.2-RELEASE-arm64-aarch64-BASIC-CLOUDINIT-zfs.qcow2.xz"
     arch: aarch64
-    digest: "sha256:578f55d5d2f31ead232fc79393e41fa4b3e38d1a97f202129ff12445be69beaa"
-  - location: "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/old-releases/VM-IMAGES/15.0-RELEASE/amd64/Latest/FreeBSD-15.0-RELEASE-amd64-BASIC-CLOUDINIT-zfs.qcow2.xz"
+    digest: "sha256:979fe52f1f84691121ea2315f09a912b13cf581367f65d70476513bc20a263d0"
+  - location: "https://download.freebsd.org/releases/VM-IMAGES/15.2-RELEASE/amd64/Latest/FreeBSD-15.2-RELEASE-amd64-BASIC-CLOUDINIT-zfs.qcow2.xz"
     arch: x86_64
-    digest: "sha256:7cd43f502df575c76e5b39d0fc164272c40b99facdba9c59387f619dca321c5a"
+    digest: "sha256:f2c190a75dad21fe478861fdfb8c3f8b9aefc1654337bb81c38ff7d7528680cd"
 
 # Forward dumpstore UI port to host
 portForwards:
@@ -54,9 +53,16 @@ provision:
       # in /usr/local, so python3 & co. are invisible without this.
       export PATH="/usr/local/bin:/usr/local/sbin:$PATH"
 
+      # Lima's cloud-config asks for lock_passwd. Since 15.2 nuageinit does that
+      # with `pw lock`, and sshd (UsePAM no in this image) refuses a locked
+      # account even with a valid key. Unlocking leaves an empty password, so
+      # then set "no password" (*); on a locked account that has no effect.
+      pw unlock "{{.User}}"
+      pw usermod -n "{{.User}}" -h -
+
       echo "==> Installing pkg dependencies..."
       # The quarterly repo is built on the newest 15.x point release; pkg
-      # refuses it on an older 15.0 image without this.
+      # refuses it on an older image without this.
       export IGNORE_OSVERSION=yes
       # Bootstrap pkg if not already present
       ASSUME_ALWAYS_YES=yes pkg bootstrap -f 2>/dev/null || true
