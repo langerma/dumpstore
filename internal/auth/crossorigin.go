@@ -7,7 +7,7 @@ import (
 
 // CrossOriginGuard rejects cross-origin state-changing browser requests
 // (#219). SameSite=Strict on the session cookie only covers that cookie:
-// with trusted_proxies the proxy usually authenticates with HTTP Basic or an
+// with remote_user_proxies the proxy usually authenticates with HTTP Basic or an
 // SSO cookie the browser attaches to cross-site requests, and a sibling app
 // on another port or subdomain is same-site, so the Strict cookie goes along.
 // Either way any page the admin visits could drive the API — and the API

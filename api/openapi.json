@@ -3097,7 +3097,7 @@
     },
     "securitySchemes": {
       "proxyUser": {
-        "description": "Authenticated user asserted by a reverse proxy; honoured only from the configured trusted proxy CIDRs.",
+        "description": "Authenticated user asserted by a reverse proxy; honoured only from the CIDRs in remote_user_proxies (empty by default).",
         "in": "header",
         "name": "X-Remote-User",
         "type": "apiKey"

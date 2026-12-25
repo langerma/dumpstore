@@ -3,6 +3,8 @@
 package integration
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -134,14 +136,8 @@ func TestChangeUsername(t *testing.T) {
 			}
 		}
 		t.Errorf("reverting the username over the API failed; restoring dumpstore.conf and restarting dumpstore")
-		vmExec(t, "c=$(ls /etc/dumpstore/dumpstore.conf /usr/local/etc/dumpstore/dumpstore.conf 2>/dev/null | head -1); "+
-			"cp -p /tmp/itest-dumpstore.conf \"$c\" && "+
-			"if command -v systemctl >/dev/null; then systemctl restart dumpstore; "+
-			"else service dumpstore restart >/dev/null 2>&1 </dev/null; fi")
-		waitFor(t, "dumpstore back with the original admin", time.Minute, func() bool {
-			return freshLogin(t, adminUser, adminPass)
-		})
-		relogin(t, adminPass)
+		vmExec(t, "cp -p /tmp/itest-dumpstore.conf \"$(ls "+confPaths+" 2>/dev/null | head -1)\"")
+		restartDumpstore(t)
 	})
 
 	apiStatus(t, http.StatusBadRequest, "PUT", "/api/v1/auth/username", map[string]string{
@@ -222,6 +218,76 @@ func TestLogout(t *testing.T) {
 	apiOK(t, "GET", "/api/v1/auth/whoami", nil) // the shared session is unaffected
 }
 
+// TestRemoteUserTrust: trusted_proxies covers only the forwarding headers;
+// X-Remote-User from such an address is ignored unless remote_user_proxies
+// lists it too (#336). The lists are read at startup, so each case rewrites
+// dumpstore.conf and restarts. Every address is listed, so the test's own
+// requests count as coming from the proxy whatever the VM sees as their
+// source.
+func TestRemoteUserTrust(t *testing.T) {
+	// Cleanups run last-in first-out: the file is restored, then the service
+	// restarts on it.
+	t.Cleanup(func() { restartDumpstore(t) })
+	backupDumpstoreConf(t)
+
+	everyone := []string{"0.0.0.0/0", "::/0"}
+	for _, c := range []struct {
+		name       string
+		remoteUser []string
+		want       int
+	}{
+		{"trusted_proxies only", nil, http.StatusUnauthorized},
+		{"remote_user_proxies set", everyone, http.StatusOK},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			conf := decode[map[string]any](t, []byte(vmExec(t, "cat \"$(ls "+confPaths+" 2>/dev/null | head -1)\"")))
+			conf["trusted_proxies"] = everyone
+			conf["remote_user_proxies"] = c.remoteUser
+			b, err := json.Marshal(conf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			vmExec(t, "cat > \"$(ls "+confPaths+" 2>/dev/null | head -1)\" <<'EOF'\n"+string(b)+"\nEOF")
+			restartDumpstore(t)
+
+			req, _ := http.NewRequest("GET", baseURL+"/api/v1/auth/whoami", nil)
+			req.Header.Set("X-Remote-User", "itest-sso")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != c.want {
+				t.Fatalf("whoami with X-Remote-User: status %d, want %d: %s", resp.StatusCode, c.want, body)
+			}
+			if c.want == http.StatusOK && !strings.Contains(string(body), "itest-sso") {
+				t.Errorf("whoami = %s, want the X-Remote-User name", body)
+			}
+		})
+	}
+}
+
+// confPaths are the places dumpstore.conf can be, for `ls … | head -1`.
+const confPaths = "/etc/dumpstore/dumpstore.conf /usr/local/etc/dumpstore/dumpstore.conf"
+
+// restartDumpstore restarts the service, waits until it answers again and
+// signs the shared client in again (a restart ends every session).
+func restartDumpstore(t *testing.T) {
+	t.Helper()
+	vmExec(t, "if command -v systemctl >/dev/null; then systemctl restart dumpstore; "+
+		"else service dumpstore restart >/dev/null 2>&1 </dev/null; fi")
+	waitFor(t, "dumpstore back after the restart", time.Minute, func() bool {
+		resp, err := http.Get(baseURL + "/login")
+		if err != nil {
+			return false
+		}
+		resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	})
+	relogin(t, adminPass)
+}
+
 // backupDumpstoreConf copies dumpstore.conf aside and restores it
 // byte-for-byte when the test ends, so config-writing endpoints (password,
 // username) cannot leave the VM configured differently for the next deploy.
@@ -230,7 +296,7 @@ func TestLogout(t *testing.T) {
 func backupDumpstoreConf(t *testing.T) {
 	t.Helper()
 	const backup = "/tmp/itest-dumpstore.conf"
-	conf := "$(ls /etc/dumpstore/dumpstore.conf /usr/local/etc/dumpstore/dumpstore.conf 2>/dev/null | head -1)"
+	conf := "$(ls " + confPaths + " 2>/dev/null | head -1)"
 	vmExec(t, "c="+conf+"; [ -n \"$c\" ] && cp -p \"$c\" "+backup)
 	t.Cleanup(func() {
 		if out, err := vmExecErr("c=" + conf + "; mv " + backup + " \"$c\""); err != nil {

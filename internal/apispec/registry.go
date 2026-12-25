@@ -285,7 +285,7 @@ func (reg *Registry) Spec() ([]byte, error) {
 				},
 				"proxyUser": Schema{
 					"type": "apiKey", "in": "header", "name": "X-Remote-User",
-					"description": "Authenticated user asserted by a reverse proxy; honoured only from the configured trusted proxy CIDRs.",
+					"description": "Authenticated user asserted by a reverse proxy; honoured only from the CIDRs in remote_user_proxies (empty by default).",
 				},
 			},
 		},

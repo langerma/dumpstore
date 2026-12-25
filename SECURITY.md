@@ -43,7 +43,7 @@ Without HTTPS in front these credentials travel in plaintext.
 
 **Recommended mitigations (pick one):**
 
-1. **Reverse proxy with TLS termination** — put dumpstore behind Caddy, nginx or HAProxy and only expose the proxy over HTTPS. The proxy handles certificate management; dumpstore stays on `127.0.0.1` (`-addr 127.0.0.1:8080`). The proxy must remove a client's `X-Remote-User` header if its address is in `trusted_proxies`. Tested minimal setups for all three are on the wiki's Installation page ("HTTPS via a reverse proxy").
+1. **Reverse proxy with TLS termination** — put dumpstore behind Caddy, nginx or HAProxy and only expose the proxy over HTTPS. The proxy handles certificate management; dumpstore stays on `127.0.0.1` (`-addr 127.0.0.1:8080`). The proxy must remove a client's `X-Remote-User` header if its address is in `remote_user_proxies`. Tested minimal setups for all three are on the wiki's Installation page ("HTTPS via a reverse proxy").
 2. **SSH tunnel** — `ssh -L 8080:localhost:8080 nas-host` and access via `http://localhost:8080`. No certificate required.
 3. **VPN** — restrict access to a WireGuard or OpenVPN network you already trust.
 
@@ -63,7 +63,7 @@ dumpstore runs as root but edits each user's `~/.ssh/authorized_keys`, which liv
 
 ## Cross-site requests
 
-The session cookie is `SameSite=Strict`, but that protects only that cookie. Behind an authenticating proxy (`trusted_proxies`) the browser attaches the proxy's own credentials (HTTP Basic, an SSO cookie) to cross-site requests, and a sibling app on another port or subdomain is *same-site*, so even the Strict cookie goes along. So every state-changing request is also checked (#219):
+The session cookie is `SameSite=Strict`, but that protects only that cookie. Behind an authenticating proxy (`remote_user_proxies`) the browser attaches the proxy's own credentials (HTTP Basic, an SSO cookie) to cross-site requests, and a sibling app on another port or subdomain is *same-site*, so even the Strict cookie goes along. So every state-changing request is also checked (#219):
 
 - Browser writes (`POST`, `PUT`, `PATCH`, `DELETE`, the login form included) are refused with `403` unless the browser marks them same-origin (`Sec-Fetch-Site`, sent by all browsers since 2023; older ones fall back to comparing `Origin` with `Host`). This is Go's `net/http.CrossOriginProtection`. Behind a reverse proxy it works unchanged: the browser computes `Sec-Fetch-Site` from the page and request URLs.
 - JSON bodies must be sent as `Content-Type: application/json` (`415` otherwise), which a cross-site page can't do without a CORS preflight that dumpstore never answers.
@@ -85,13 +85,13 @@ Every value written into the dumpstore-owned `smb.conf` is validated twice: per 
 
 ## Reverse proxy delegation
 
-If you run dumpstore behind an authenticating proxy (nginx, Caddy, Authelia, etc.) you can configure the proxy's CIDR in `trusted_proxies` and have the proxy set `X-Remote-User`. dumpstore will accept that header as the authenticated identity from those IPs, bypassing the password login.
+If you run dumpstore behind an authenticating proxy (nginx, Caddy, Authelia, etc.) you can configure the proxy's CIDR in `remote_user_proxies` (empty by default) and have the proxy set `X-Remote-User`. dumpstore will accept that header as the authenticated identity from those IPs, bypassing the password login.
 
-From the same addresses dumpstore also honours `X-Forwarded-For` and `X-Forwarded-Proto` (#280). The login rate limit then counts per client: the rightmost `X-Forwarded-For` entry that isn't itself a trusted proxy, IPv6 clients per /64, so one client can't lock everyone out and a client can't pick its own address by sending the header. The session cookie is marked `Secure` when the proxy reports `X-Forwarded-Proto: https`. From any other address these headers are ignored.
+A second, separate list, `trusted_proxies`, covers the forwarding headers `X-Forwarded-For` and `X-Forwarded-Proto` (#280). It grants no login: `X-Remote-User` from an address that is only in `trusted_proxies` is ignored (#336), so a proxy that just provides HTTPS can be listed there, on the same host too. The login rate limit then counts per client: the rightmost `X-Forwarded-For` entry that isn't itself a trusted proxy, IPv6 clients per /64, so one client can't lock everyone out and a client can't pick its own address by sending the header. The session cookie is marked `Secure` when the proxy reports `X-Forwarded-Proto: https`. From any other address these headers are ignored.
 
-**Never** configure `trusted_proxies` to include IPs you do not fully control — any host in that range can impersonate any username.
+**Never** configure `remote_user_proxies` to include IPs you do not fully control — any host in that range can impersonate any username.
 
-**Same-host proxy caveat:** with the proxy on the dumpstore host, `trusted_proxies` has to contain `127.0.0.1/32`, and then **every local user or process** that can reach `127.0.0.1:8080` can send `X-Remote-User` and use the full API as root. Only do this on hosts without untrusted local users, or run the proxy on another host. Trust scoped to a permission-restricted unix socket is planned in [#212](https://github.com/langerma/dumpstore/issues/212).
+**Same-host proxy caveat:** with an authenticating proxy on the dumpstore host, `remote_user_proxies` has to contain `127.0.0.1/32`, and then **every local user or process** that can reach `127.0.0.1:8080` can send `X-Remote-User` and use the full API as root. Only do this on hosts without untrusted local users, or run the proxy on another host. Trust scoped to a permission-restricted unix socket is planned in [#212](https://github.com/langerma/dumpstore/issues/212).
 
 ---
 

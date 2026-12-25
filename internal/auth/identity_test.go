@@ -7,10 +7,15 @@ import (
 	"time"
 )
 
-// TestIdentity: X-Remote-User is honoured only from trusted_proxies (#195).
+// TestIdentity: X-Remote-User is honoured only from remote_user_proxies
+// (#195); trusted_proxies alone grants no identity (#336).
 // whoami and the auth middleware share Identity, so both are checked.
 func TestIdentity(t *testing.T) {
-	cfg := &Config{Fields: Fields{Username: "admin", TrustedProxies: []string{"10.0.0.0/8"}}}
+	cfg := &Config{Fields: Fields{
+		Username:          "admin",
+		TrustedProxies:    []string{"172.16.0.0/12"},
+		RemoteUserProxies: []string{"10.0.0.0/8"},
+	}}
 	store := NewSessionStore(time.Hour)
 	m := NewMiddleware(cfg, store)
 	session := store.Create()
@@ -35,7 +40,9 @@ func TestIdentity(t *testing.T) {
 		wantUser    string
 		wantOK      bool
 	}{
-		{"trusted proxy header", "10.1.2.3:5000", "alice", false, "alice", true},
+		{"remote_user_proxies header", "10.1.2.3:5000", "alice", false, "alice", true},
+		{"trusted_proxies header, no session", "172.16.0.2:5000", "admin", false, "", false},
+		{"trusted_proxies header, valid session", "172.16.0.2:5000", "mallory", true, "admin", true},
 		{"spoofed header from untrusted, no session", "192.0.2.9:5000", "mallory", false, "", false},
 		{"spoofed header from untrusted, valid session", "192.0.2.9:5000", "mallory", true, "admin", true},
 		{"session only", "192.0.2.9:5000", "", true, "admin", true},

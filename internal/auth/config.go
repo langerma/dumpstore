@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +40,7 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 // One Config is shared by internal/auth (login, session identity) and
 // internal/api (password and username changes), so every access to the
 // fields that change at runtime — Username and PasswordHash — goes through
-// View or Update (#270). SessionTTL, TrustedProxies
+// View or Update (#270). SessionTTL, TrustedProxies, RemoteUserProxies
 // and UnprotectedPaths are fixed after load and read directly.
 type Config struct {
 	mu sync.RWMutex
@@ -50,11 +51,17 @@ type Config struct {
 // cfg.Username etc. and the JSON names are unchanged; Persist copies them
 // to roll back a failed write.
 type Fields struct {
-	Username         string   `json:"username"`
-	PasswordHash     string   `json:"password_hash"`
-	SessionTTL       Duration `json:"session_ttl"`
-	TrustedProxies   []string `json:"trusted_proxies"`
-	UnprotectedPaths []string `json:"unprotected_paths"`
+	Username     string   `json:"username"`
+	PasswordHash string   `json:"password_hash"`
+	SessionTTL   Duration `json:"session_ttl"`
+	// TrustedProxies are CIDRs whose X-Forwarded-For and X-Forwarded-Proto
+	// are believed. They grant no identity.
+	TrustedProxies []string `json:"trusted_proxies"`
+	// RemoteUserProxies are CIDRs whose X-Remote-User is accepted as the
+	// logged-in user: full access without a password (#336). Empty by default
+	// and independent of TrustedProxies.
+	RemoteUserProxies []string `json:"remote_user_proxies"`
+	UnprotectedPaths  []string `json:"unprotected_paths"`
 }
 
 // View calls fn with the config read-locked. fn must not retain c.
@@ -129,8 +136,37 @@ func LoadConfig(path string) (*Config, error) {
 		slog.Warn("built-in TLS was removed (#190): these dumpstore.conf settings are ignored and dropped at the next settings change; put a reverse proxy in front for HTTPS",
 			"keys", strings.Join(keys, " "))
 	}
+	for _, w := range proxyWarnings(&cfg) {
+		slog.Warn(w)
+	}
 	cfg.defaults()
 	return &cfg, nil
+}
+
+// proxyWarnings returns the startup warnings for the proxy settings: entries
+// that aren't CIDRs, which are ignored, and trusted_proxies without
+// remote_user_proxies. Before #336 trusted_proxies also enabled X-Remote-User,
+// so a setup that relied on it falls back to dumpstore's own login. An
+// explicit remote_user_proxies ([] included) means the admin decided.
+func proxyWarnings(cfg *Config) []string {
+	var warnings []string
+	for _, l := range []struct {
+		key   string
+		cidrs []string
+	}{
+		{"trusted_proxies", cfg.TrustedProxies},
+		{"remote_user_proxies", cfg.RemoteUserProxies},
+	} {
+		for _, cidr := range l.cidrs {
+			if _, _, err := net.ParseCIDR(cidr); err != nil {
+				warnings = append(warnings, fmt.Sprintf("%s: %q is not a CIDR (a single address needs /32 or /128) and is ignored", l.key, cidr))
+			}
+		}
+	}
+	if len(cfg.TrustedProxies) > 0 && cfg.RemoteUserProxies == nil {
+		warnings = append(warnings, "trusted_proxies no longer enables X-Remote-User (#336): if your proxy logs users in, add its CIDR to remote_user_proxies in dumpstore.conf; if it doesn't, set remote_user_proxies to [] to silence this warning")
+	}
+	return warnings
 }
 
 // removedTLSKeys returns the TLS and ACME settings of the built-in TLS that
