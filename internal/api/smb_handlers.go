@@ -11,10 +11,10 @@ import (
 	"slices"
 	"strconv"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/smb"
-	"dumpstore/internal/system"
-	"dumpstore/internal/zfs"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/smb"
+	"github.com/langerma/dumpstore/internal/system"
+	"github.com/langerma/dumpstore/internal/zfs"
 )
 
 // requireSMBInit returns a 409 error unless smb.conf was rendered by

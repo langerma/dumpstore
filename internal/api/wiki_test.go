@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unicode"
 
-	"dumpstore/internal/apispec"
+	"github.com/langerma/dumpstore/internal/apispec"
 )
 
 // wiki/API-Reference.md is hand-written behaviour notes, one "### METHOD

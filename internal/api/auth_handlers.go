@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"regexp"
 
-	"dumpstore/internal/auth"
+	"github.com/langerma/dumpstore/internal/auth"
 )
 
 // reUsername allows letters, digits, underscores, hyphens, and dots — no

@@ -9,7 +9,7 @@ import (
 
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 
-	"dumpstore/internal/api"
+	"github.com/langerma/dumpstore/internal/api"
 )
 
 func appPipeline(buf *bytes.Buffer, level slog.Leveler) *slog.Logger {

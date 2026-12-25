@@ -9,14 +9,14 @@ import (
 	"strings"
 	"sync"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/apispec"
-	"dumpstore/internal/blockdev"
-	"dumpstore/internal/broker"
-	"dumpstore/internal/iscsi"
-	"dumpstore/internal/operations"
-	"dumpstore/internal/replication"
-	"dumpstore/internal/smart"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/apispec"
+	"github.com/langerma/dumpstore/internal/blockdev"
+	"github.com/langerma/dumpstore/internal/broker"
+	"github.com/langerma/dumpstore/internal/iscsi"
+	"github.com/langerma/dumpstore/internal/operations"
+	"github.com/langerma/dumpstore/internal/replication"
+	"github.com/langerma/dumpstore/internal/smart"
 )
 
 // Path and query parameter sets shared by several routes. Names containing

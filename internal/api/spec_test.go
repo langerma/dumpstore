@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/apispec"
-	"dumpstore/internal/auth"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/apispec"
+	"github.com/langerma/dumpstore/internal/auth"
 )
 
 var update = flag.Bool("update", false, "rewrite api/openapi.json (make openapi)")

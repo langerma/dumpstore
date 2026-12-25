@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"dumpstore/internal/scheduler"
+	"github.com/langerma/dumpstore/internal/scheduler"
 )
 
 type fakeSched struct {

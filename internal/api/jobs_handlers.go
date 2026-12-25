@@ -2,8 +2,8 @@ package api
 
 import (
 	"context"
-	"dumpstore/internal/jobs"
 	"fmt"
+	"github.com/langerma/dumpstore/internal/jobs"
 	"net/http"
 )
 

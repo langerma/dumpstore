@@ -8,8 +8,8 @@ import (
 	"runtime"
 	"strings"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/zfs"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/zfs"
 )
 
 // aclSafeRe matches strings that are safe to pass as ACE specs to setfacl / nfs4_setfacl.

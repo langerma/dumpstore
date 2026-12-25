@@ -15,8 +15,8 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"dumpstore/internal/jobs"
-	"dumpstore/internal/scheduler"
+	"github.com/langerma/dumpstore/internal/jobs"
+	"github.com/langerma/dumpstore/internal/scheduler"
 )
 
 // ErrRunInProgress is returned when a run of the task is already in flight —

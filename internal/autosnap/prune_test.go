@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"dumpstore/internal/zfs"
+	"github.com/langerma/dumpstore/internal/zfs"
 )
 
 // fakeZFS replaces runCmd/runOut, listSnapshots and listProps: the snapshot

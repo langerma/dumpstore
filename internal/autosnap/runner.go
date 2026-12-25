@@ -16,9 +16,9 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"dumpstore/internal/ops"
-	"dumpstore/internal/scheduler"
-	"dumpstore/internal/zfs"
+	"github.com/langerma/dumpstore/internal/ops"
+	"github.com/langerma/dumpstore/internal/scheduler"
+	"github.com/langerma/dumpstore/internal/zfs"
 )
 
 // tracer resolves through the global provider — a no-op unless the OTEL SDK

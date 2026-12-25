@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"dumpstore/internal/autosnap"
-	"dumpstore/internal/platform"
+	"github.com/langerma/dumpstore/internal/autosnap"
+	"github.com/langerma/dumpstore/internal/platform"
 )
 
 // autoSnapshotStatusResponse is the body of GET /api/v1/auto-snapshot/status.

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/broker"
-	"dumpstore/internal/operations"
-	"dumpstore/internal/system"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/broker"
+	"github.com/langerma/dumpstore/internal/operations"
+	"github.com/langerma/dumpstore/internal/system"
 )
 
 // statusOf returns the HTTP status a typed handler's error maps to.

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"dumpstore/internal/apispec"
+	"github.com/langerma/dumpstore/internal/apispec"
 )
 
 const sessionCookieName = "dumpstore_session"

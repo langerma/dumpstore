@@ -11,7 +11,7 @@ import (
 	"os"
 	"sync"
 
-	"dumpstore/internal/api"
+	"github.com/langerma/dumpstore/internal/api"
 )
 
 // journalHandler wraps slog.TextHandler and prepends a syslog-style priority

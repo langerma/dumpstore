@@ -16,11 +16,11 @@ import (
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/api"
-	"dumpstore/internal/broker"
-	"dumpstore/internal/ops"
-	otelx "dumpstore/internal/otel"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/api"
+	"github.com/langerma/dumpstore/internal/broker"
+	"github.com/langerma/dumpstore/internal/ops"
+	otelx "github.com/langerma/dumpstore/internal/otel"
 )
 
 // metricFamily is the compatibility contract of one /metrics family: name,

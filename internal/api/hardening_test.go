@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"dumpstore/internal/broker"
+	"github.com/langerma/dumpstore/internal/broker"
 )
 
 // TestTypedAdapterBodyLimit covers #280: a JSON body over maxBodyBytes is

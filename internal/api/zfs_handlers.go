@@ -9,14 +9,14 @@ import (
 	"strings"
 	"time"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/ops"
-	"dumpstore/internal/replication"
-	"dumpstore/internal/scheduler"
-	"dumpstore/internal/schema"
-	"dumpstore/internal/scrub"
-	"dumpstore/internal/smart"
-	"dumpstore/internal/zfs"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/ops"
+	"github.com/langerma/dumpstore/internal/replication"
+	"github.com/langerma/dumpstore/internal/scheduler"
+	"github.com/langerma/dumpstore/internal/schema"
+	"github.com/langerma/dumpstore/internal/scrub"
+	"github.com/langerma/dumpstore/internal/smart"
+	"github.com/langerma/dumpstore/internal/zfs"
 )
 
 func (h *Handler) getPoolStatuses(context.Context, struct{}) ([]zfs.PoolDetail, error) {

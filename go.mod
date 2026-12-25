@@ -1,4 +1,4 @@
-module dumpstore
+module github.com/langerma/dumpstore
 
 go 1.26.0
 

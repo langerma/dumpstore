@@ -15,10 +15,10 @@ import (
 	"sort"
 	"strings"
 
-	"dumpstore/internal/iscsi"
-	"dumpstore/internal/replication"
-	"dumpstore/internal/smb"
-	"dumpstore/internal/zfs"
+	"github.com/langerma/dumpstore/internal/iscsi"
+	"github.com/langerma/dumpstore/internal/replication"
+	"github.com/langerma/dumpstore/internal/smb"
+	"github.com/langerma/dumpstore/internal/zfs"
 )
 
 // refOp is the dataset operation being checked.

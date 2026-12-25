@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"strings"
 
-	"dumpstore/internal/replication"
-	"dumpstore/internal/scheduler"
+	"github.com/langerma/dumpstore/internal/replication"
+	"github.com/langerma/dumpstore/internal/scheduler"
 )
 
 // listReplication handles GET /api/v1/replication/tasks.

@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"dumpstore/internal/operations"
+	"github.com/langerma/dumpstore/internal/operations"
 )
 
 // OperationIDHeader carries the client-chosen operation ID of a write

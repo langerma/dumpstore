@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"dumpstore/internal/api"
+	"github.com/langerma/dumpstore/internal/api"
 )
 
 // TestTraceRequest pins which requests get a server span. The SSE stream

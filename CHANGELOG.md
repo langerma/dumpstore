@@ -21,6 +21,7 @@ All notable changes to this project will be documented here.
 - The wsdd options file is kept once as `<file>.pre-dumpstore` before dumpstore first writes it, like smb.conf, and Samba and wsdd changes no longer leave a timestamped backup in `/etc/samba` and `/etc/default` after every write (#228). The smb.conf copy is still made for the rollback, and removed once Samba runs with the new file.
 - Releasing an auto-snapshot takeover on FreeBSD without a takeover record no longer sets `daily_zfs_snapshot_enable=YES` in `/etc/periodic.conf`: release only puts back what takeover recorded (#228).
 - Dataset destroy and rename run in-process like the other single-command writes (`zfs destroy -f [-r]`, `zfs rename`), not through a playbook: no Python startup, one op-log step named after the dataset (#228, part 1). The `zfs_dataset_destroy.yml` and `zfs_dataset_rename.yml` playbooks are removed.
+- The Go module path is `github.com/langerma/dumpstore` instead of `dumpstore`, so the FreeBSD port can fetch the source as a Go module (#89). No change in behaviour.
 
 ### Fixed
 

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"dumpstore/internal/replication"
+	"github.com/langerma/dumpstore/internal/replication"
 )
 
 // TestCheckReplicationPair covers #222: a local target inside the source's
