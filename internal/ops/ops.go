@@ -27,7 +27,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/ansible"
 )
 
 // tracer resolves through the global provider — a no-op unless the OTEL SDK

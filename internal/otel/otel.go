@@ -32,7 +32,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
 
-	"dumpstore/internal/logging"
+	"github.com/langerma/dumpstore/internal/logging"
 )
 
 // Tracer returns the shared tracer for manual spans. It resolves through the

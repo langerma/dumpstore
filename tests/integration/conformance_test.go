@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	dsapi "dumpstore/internal/api"
-	"dumpstore/internal/apispec"
-	"dumpstore/internal/auth"
+	dsapi "github.com/langerma/dumpstore/internal/api"
+	"github.com/langerma/dumpstore/internal/apispec"
+	"github.com/langerma/dumpstore/internal/auth"
 )
 
 // Every JSON response the suite receives is recorded and, after all tests,

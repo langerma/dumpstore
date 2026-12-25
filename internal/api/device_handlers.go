@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"runtime"
 
-	"dumpstore/internal/blockdev"
-	"dumpstore/internal/ops"
-	"dumpstore/internal/zfs"
+	"github.com/langerma/dumpstore/internal/blockdev"
+	"github.com/langerma/dumpstore/internal/ops"
+	"github.com/langerma/dumpstore/internal/zfs"
 )
 
 // getDevices handles GET /api/v1/devices

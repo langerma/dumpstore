@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"dumpstore/internal/auth"
+	"github.com/langerma/dumpstore/internal/auth"
 )
 
 // TestCredentialChangesNeedCurrentPassword covers #271: renaming the admin

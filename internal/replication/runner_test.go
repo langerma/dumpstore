@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"dumpstore/internal/jobs"
-	"dumpstore/internal/scheduler"
+	"github.com/langerma/dumpstore/internal/jobs"
+	"github.com/langerma/dumpstore/internal/scheduler"
 )
 
 // stubJobs is a JobsRunner whose Get answers from a map the test controls;

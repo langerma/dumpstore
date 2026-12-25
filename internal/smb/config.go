@@ -14,7 +14,7 @@ import (
 	"text/template"
 	"unicode"
 
-	"dumpstore/internal/platform"
+	"github.com/langerma/dumpstore/internal/platform"
 )
 
 //go:embed smb.conf.tmpl

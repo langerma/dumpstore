@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"dumpstore/internal/ops"
-	"dumpstore/internal/scheduler"
+	"github.com/langerma/dumpstore/internal/ops"
+	"github.com/langerma/dumpstore/internal/scheduler"
 )
 
 // Scheduler is the subset of scheduler.Scheduler the runner uses.

@@ -10,9 +10,9 @@ import (
 	"reflect"
 	"strconv"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/apispec"
-	"dumpstore/internal/ops"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/apispec"
+	"github.com/langerma/dumpstore/internal/ops"
 )
 
 // httpError is an error carrying the HTTP status and body a typed handler

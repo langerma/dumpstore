@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"time"
 
-	"dumpstore/internal/system"
-	"dumpstore/internal/zfs"
+	"github.com/langerma/dumpstore/internal/system"
+	"github.com/langerma/dumpstore/internal/zfs"
 )
 
 // PollInterval is the server-side data refresh cadence.

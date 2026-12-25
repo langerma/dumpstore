@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"runtime"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/system"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/system"
 )
 
 // validServiceName matches the logical service names we accept from clients.

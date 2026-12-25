@@ -12,7 +12,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
 
-	"dumpstore/internal/api"
+	"github.com/langerma/dumpstore/internal/api"
 )
 
 // newReqID returns a random 16-character hex string for request correlation.

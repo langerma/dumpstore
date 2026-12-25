@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/ansible"
 )
 
 // allowForTest temporarily admits test helper binaries (echo, false) to the

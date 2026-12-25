@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/ansible"
 )
 
 const (

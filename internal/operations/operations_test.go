@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/ansible"
 )
 
 type capture struct {

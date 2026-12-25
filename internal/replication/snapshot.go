@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"dumpstore/internal/ops"
+	"github.com/langerma/dumpstore/internal/ops"
 )
 
 // snapName returns the source snapshot label a run of task taskID should

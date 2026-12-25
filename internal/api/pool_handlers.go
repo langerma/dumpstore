@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/ops"
-	"dumpstore/internal/zfs"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/ops"
+	"github.com/langerma/dumpstore/internal/zfs"
 )
 
 // vdevTypeMinDevices maps the accepted pool topologies to the minimum number

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/operations"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/operations"
 )
 
 func newOpsTestHandler() (*Handler, http.Handler) {

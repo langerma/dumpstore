@@ -7,7 +7,7 @@ import (
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	otellog "go.opentelemetry.io/otel/log"
 
-	"dumpstore/internal/api"
+	"github.com/langerma/dumpstore/internal/api"
 )
 
 // NewAppHandler returns the process-wide slog handler: an otelslog bridge into

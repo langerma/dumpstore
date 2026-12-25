@@ -18,18 +18,18 @@ import (
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/api"
-	"dumpstore/internal/auth"
-	"dumpstore/internal/autosnap"
-	"dumpstore/internal/broker"
-	"dumpstore/internal/jobs"
-	"dumpstore/internal/logging"
-	otelx "dumpstore/internal/otel"
-	"dumpstore/internal/platform"
-	"dumpstore/internal/replication"
-	"dumpstore/internal/scheduler"
-	"dumpstore/internal/scrub"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/api"
+	"github.com/langerma/dumpstore/internal/auth"
+	"github.com/langerma/dumpstore/internal/autosnap"
+	"github.com/langerma/dumpstore/internal/broker"
+	"github.com/langerma/dumpstore/internal/jobs"
+	"github.com/langerma/dumpstore/internal/logging"
+	otelx "github.com/langerma/dumpstore/internal/otel"
+	"github.com/langerma/dumpstore/internal/platform"
+	"github.com/langerma/dumpstore/internal/replication"
+	"github.com/langerma/dumpstore/internal/scheduler"
+	"github.com/langerma/dumpstore/internal/scrub"
 )
 
 // version is overridden at build time via:

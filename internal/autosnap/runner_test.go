@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"dumpstore/internal/scheduler"
-	"dumpstore/internal/zfs"
+	"github.com/langerma/dumpstore/internal/scheduler"
+	"github.com/langerma/dumpstore/internal/zfs"
 )
 
 func TestEvalBucket(t *testing.T) {

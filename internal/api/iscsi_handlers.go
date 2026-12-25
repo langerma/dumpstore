@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	"dumpstore/internal/ansible"
-	"dumpstore/internal/iscsi"
-	"dumpstore/internal/operations"
+	"github.com/langerma/dumpstore/internal/ansible"
+	"github.com/langerma/dumpstore/internal/iscsi"
+	"github.com/langerma/dumpstore/internal/operations"
 )
 
 // validPortalIP returns true if s is a parseable IPv4 or IPv6 address.
