@@ -51,12 +51,26 @@ command_args="-p ${pidfile} -o ${dumpstore_logfile} -m 3 -S -T ${name} \
 export PATH="${PATH}:/usr/local/bin:/usr/local/sbin"
 
 start_precmd="${name}_prestart"
+stop_postcmd="${name}_poststop"
 
 dumpstore_prestart()
 {
     if [ ! -e ${pidfile} ]; then
         install -m 0600 /dev/null ${pidfile}
     fi
+}
+
+# rc.subr's wait can return while dumpstore is still exiting. A restart's start
+# then found the old process ("already running?"), gave up, and dumpstore stayed
+# down. daemon(8) removes the pidfile once the process is really gone, so wait
+# for that (at most 5 s).
+dumpstore_poststop()
+{
+    local _n=0
+    while [ -e ${pidfile} ] && [ ${_n} -lt 50 ]; do
+        sleep 0.1
+        _n=$((_n + 1))
+    done
 }
 
 run_rc_command "$1"
