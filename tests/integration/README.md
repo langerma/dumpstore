@@ -105,11 +105,13 @@ an aborted run cannot poison the next one.
 
 ### Against the FreeBSD VM
 
-`make ci-freebsd` does all of this, strict. By hand:
+`make ci-freebsd` does all of this, strict. If port 8081 is taken on your
+machine, add `VM_FREEBSD_PORT=18081` (any free port) to the `make` commands.
+By hand:
 
 ```sh
 make vm-freebsd-start && make vm-freebsd-deploy
-DUMPSTORE_URL=http://localhost:8081 \
+DUMPSTORE_URL=http://127.0.0.1:8081 \
 DUMPSTORE_VM=dumpstore-freebsd \
 DUMPSTORE_TEST_DISKS=/dev/vtbd2,/dev/vtbd3,/dev/vtbd4 \
 make test-integration
