@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -132,5 +133,44 @@ func TestUnprotectedPathsEmptyKept(t *testing.T) {
 	}
 	if again, _ := LoadConfig(p); len(again.UnprotectedPaths) != 0 {
 		t.Fatalf("[] lost on save: %v", again.UnprotectedPaths)
+	}
+}
+
+// TestProxyWarnings: trusted_proxies without remote_user_proxies warns, so a
+// setup that relied on X-Remote-User notices the split (#336); an explicit
+// list, [] included, is a decision and stays silent, also after a save.
+func TestProxyWarnings(t *testing.T) {
+	for _, c := range []struct {
+		name, conf string
+		want       []string // substrings, one per warning
+	}{
+		{"no proxy", `{}`, nil},
+		{"empty trusted_proxies", `{"trusted_proxies":[]}`, nil},
+		{"trusted_proxies only", `{"trusted_proxies":["10.0.0.0/8"]}`, []string{"remote_user_proxies"}},
+		{"opted out", `{"trusted_proxies":["10.0.0.0/8"],"remote_user_proxies":[]}`, nil},
+		{"opted in", `{"trusted_proxies":["10.0.0.0/8"],"remote_user_proxies":["10.0.0.0/8"]}`, nil},
+		{"not a CIDR", `{"remote_user_proxies":["10.0.0.5"]}`, []string{`"10.0.0.5" is not a CIDR`}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := writeConf(t, c.conf)
+			for _, step := range []string{"loaded", "saved and reloaded"} {
+				cfg, err := LoadConfig(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := proxyWarnings(cfg)
+				if len(got) != len(c.want) {
+					t.Fatalf("%s: warnings %q, want %d", step, got, len(c.want))
+				}
+				for i, w := range c.want {
+					if !strings.Contains(got[i], w) {
+						t.Errorf("%s: warning %q does not mention %q", step, got[i], w)
+					}
+				}
+				if err := SaveConfig(p, cfg); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }

@@ -241,7 +241,7 @@ Generated from the route registry by `make openapi`; don't edit by hand. Each pa
 All routes except `/login`, `/auth/*`, `/images/*` and the paths in `unprotected_paths` (default `["/metrics"]`, prefix match) require one of:
 
 - a valid `dumpstore_session` cookie (from `POST /auth/login`), or
-- an `X-Remote-User` header on a request whose source IP is inside a `trusted_proxies` CIDR.
+- an `X-Remote-User` header on a request whose source IP is inside a `remote_user_proxies` CIDR (empty by default; `trusted_proxies` alone doesn't enable it, #336).
 
 Unauthenticated requests to `/api/*` (or with `Accept: application/json`) get `401 {"error":"unauthorized"}`; anything else is redirected (`302`) to `/login`.
 
@@ -285,7 +285,7 @@ Deletes the session server-side, expires the cookie (`Max-Age=-1`), and redirect
 { "user": "admin" }
 ```
 
-`user` is the `X-Remote-User` header when the request comes from a `trusted_proxies` CIDR, otherwise the configured username for a valid session cookie. The header is ignored from any other address. `401 {"error":"unauthorized"}` without either. The auth middleware uses the same rule.
+`user` is the `X-Remote-User` header when the request comes from a `remote_user_proxies` CIDR, otherwise the configured username for a valid session cookie. The header is ignored from any other address. `401 {"error":"unauthorized"}` without either. The auth middleware uses the same rule.
 
 ### GET /api/v1/auth/config
 

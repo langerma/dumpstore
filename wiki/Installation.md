@@ -158,6 +158,7 @@ If the config file is missing or has no `password_hash`, the service starts but 
   "password_hash": "$argon2id$v=19$m=65536,t=3,p=4$...",
   "session_ttl": "24h",
   "trusted_proxies": [],
+  "remote_user_proxies": [],
   "unprotected_paths": ["/metrics"]
 }
 ```
@@ -167,20 +168,23 @@ If the config file is missing or has no `password_hash`, the service starts but 
 | `username` | `admin` | Login username |
 | `password_hash` | — | argon2id hash; set via `--set-password` (bcrypt hashes from before v0.1.13 are rejected — reset them) |
 | `session_ttl` | `24h` | How long a session cookie stays valid |
-| `trusted_proxies` | `[]` | CIDRs whose `X-Remote-User`, `X-Forwarded-For` (login rate limit per client) and `X-Forwarded-Proto` (`Secure` cookie) headers are trusted (#280) |
+| `trusted_proxies` | `[]` | CIDRs whose `X-Forwarded-For` (login rate limit per client) and `X-Forwarded-Proto` (`Secure` cookie) headers are trusted (#280). Grants no login (#336) |
+| `remote_user_proxies` | `[]` | CIDRs whose `X-Remote-User` header is accepted as the logged-in user, without a password (#336). Only for a proxy that logs users in; see [Reverse proxy delegation](#reverse-proxy-delegation) |
 | `unprotected_paths` | `["/metrics"]` | Paths that bypass auth (prefix match; requests with `.`/`..` segments, even percent-encoded, are refused). `/metrics` reveals the exact version via `dumpstore_build_info`; set `[]` to require auth (#280) — only a missing key gets the default (#227) |
 
 Files from before #190 may still contain `tls_*` and `acme_*` keys: they are ignored with a warning and dropped at the next settings change (see [Upgrading from a version with built-in TLS](#upgrading-from-a-version-with-built-in-tls)).
 
 ### Reverse proxy delegation
 
-For setups behind nginx, Caddy, Traefik, or Authelia:
+For a proxy that logs users in itself (SSO with Authelia, oauth2-proxy, HTTP Basic in nginx or Caddy). A proxy that only provides HTTPS doesn't need this; see [HTTPS via a reverse proxy](#https-via-a-reverse-proxy).
 
-1. Add the proxy's CIDR to `trusted_proxies`
+1. Add the proxy's CIDR to `remote_user_proxies` (a single address needs `/32` or `/128`). This is separate from `trusted_proxies`, which covers only the forwarding headers; set both to get both
 2. Configure your proxy to set `X-Remote-User: <username>` after SSO authentication
-3. dumpstore will accept that header as the authenticated identity — no password login required from those IPs
+3. dumpstore will accept that header as the authenticated identity — no password login required from those IPs. Every address in the list can act as any user with full access, so list only the proxy, and have it remove an `X-Remote-User` sent by the client
 
-> **Same-host proxy caveat.** With the proxy on the dumpstore host, `trusted_proxies` has to contain `127.0.0.1/32` — and then **every local user or process** that can reach `127.0.0.1:8080` can send `X-Remote-User` and use the full API (dumpstore runs as root). Only use this on hosts without untrusted local users, or run the proxy on another host. Trust scoped to a permission-restricted unix socket is planned in [#212](https://github.com/langerma/dumpstore/issues/212).
+> **Upgrading:** up to v0.4.0, `trusted_proxies` also enabled `X-Remote-User`. If your proxy logs users in, add its CIDR to `remote_user_proxies` as well, or dumpstore asks for its own password again. It logs a warning at startup while `trusted_proxies` is set and `remote_user_proxies` isn't; set `remote_user_proxies` to `[]` if you don't use `X-Remote-User`.
+
+> **Same-host proxy caveat.** With a proxy that logs users in on the dumpstore host, `remote_user_proxies` has to contain `127.0.0.1/32` — and then **every local user or process** that can reach `127.0.0.1:8080` can send `X-Remote-User` and use the full API (dumpstore runs as root). Only use this on hosts without untrusted local users, or run the proxy on another host. Trust scoped to a permission-restricted unix socket is planned in [#212](https://github.com/langerma/dumpstore/issues/212).
 
 ### Reverse proxy: keep `%2F` encoded
 
@@ -197,7 +201,7 @@ Checked against dumpstore on Ubuntu 24.04 (`GET /api/v1/datasets/tank%2Fdata/pro
 ```nginx
 location / {
     proxy_pass http://127.0.0.1:8080;   # no trailing slash, no path
-    proxy_set_header X-Remote-User $remote_user;   # only with trusted_proxies set
+    proxy_set_header X-Remote-User $remote_user;   # only with remote_user_proxies set
     # With trusted_proxies set: per-client login rate limit and a Secure
     # session cookie when the proxy terminates TLS (#280).
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -218,9 +222,9 @@ dumpstore serves **plain HTTP** on `-addr` (default `:8080`). It has no built-in
 **On the dumpstore side:**
 
 - With the proxy on the same host, bind dumpstore to loopback so plain HTTP never reaches the network: `-addr 127.0.0.1:8080` (see [Service configuration](#service-configuration)). With the proxy on another host, firewall port 8080 so only the proxy reaches it.
-- Optional: add the proxy's address to `trusted_proxies` in `dumpstore.conf`. dumpstore then marks the session cookie `Secure` (from `X-Forwarded-Proto`) and rate-limits logins per client (from `X-Forwarded-For`) instead of per proxy (#280). It also accepts `X-Remote-User` from that address as the logged-in user, so the proxy **must remove** any `X-Remote-User` a client sends; every snippet below does. Read the [same-host caveat](#reverse-proxy-delegation) before trusting `127.0.0.1/32`.
+- Optional: add the proxy's address to `trusted_proxies` in `dumpstore.conf`. dumpstore then marks the session cookie `Secure` (from `X-Forwarded-Proto`) and rate-limits logins per client (from `X-Forwarded-For`) instead of per proxy (#280). This grants no login, so `127.0.0.1/32` is fine for a proxy on the same host (#336). Set `remote_user_proxies` to `[]` too, which says that the proxy doesn't log users in and silences the startup warning.
 
-**What the proxy must do:** forward the path without decoding `%2F` ([details](#reverse-proxy-keep-2f-encoded)), keep the live-update stream (`/api/v1/events`, Server-Sent Events) open and unbuffered, and remove a client's `X-Remote-User`.
+**What the proxy must do:** forward the path without decoding `%2F` ([details](#reverse-proxy-keep-2f-encoded)), keep the live-update stream (`/api/v1/events`, Server-Sent Events) open and unbuffered, and remove a client's `X-Remote-User`. dumpstore ignores that header unless the proxy is in `remote_user_proxies`; removing it anyway, as every snippet below does, keeps the setup safe if that changes.
 
 ### Caddy
 

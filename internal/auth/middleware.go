@@ -9,17 +9,17 @@ import (
 // Middleware guards all routes, allowing through only:
 //   - paths listed in Config.UnprotectedPaths (prefix match)
 //   - requests bearing a valid session cookie
-//   - requests with X-Remote-User header from a trusted proxy CIDR
+//   - requests with X-Remote-User header from a remote_user_proxies CIDR
 type Middleware struct {
-	cfg     *Config
-	store   *SessionStore
-	trusted trustedProxies
+	cfg        *Config
+	store      *SessionStore
+	remoteUser trustedProxies // may assert the user with X-Remote-User (#336)
 }
 
-// NewMiddleware parses TrustedProxies CIDRs from cfg and returns a Middleware.
-// Invalid CIDR strings are silently skipped (they were validated at startup).
+// NewMiddleware parses the RemoteUserProxies CIDRs from cfg and returns a
+// Middleware. Invalid CIDR strings are skipped (LoadConfig warns about them).
 func NewMiddleware(cfg *Config, store *SessionStore) *Middleware {
-	return &Middleware{cfg: cfg, store: store, trusted: parseTrustedProxies(cfg.TrustedProxies)}
+	return &Middleware{cfg: cfg, store: store, remoteUser: parseTrustedProxies(cfg.RemoteUserProxies)}
 }
 
 // Wrap returns an http.Handler that enforces authentication before delegating
@@ -56,7 +56,7 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 			return
 		}
 
-		// 3./4. Trusted-proxy X-Remote-User or a valid session cookie.
+		// 3./4. X-Remote-User from a remote_user_proxies peer or a valid session cookie.
 		if _, ok := m.Identity(r); ok {
 			next.ServeHTTP(w, r)
 			return
@@ -85,12 +85,12 @@ func hasDotSegment(p string) bool {
 }
 
 // Identity returns the authenticated user of r: the X-Remote-User header
-// when the request comes from a trusted proxy CIDR, otherwise the admin user
-// for a valid session cookie. ok is false for an unauthenticated request.
-// X-Remote-User from any other address is ignored (#195) — this is the one
-// place that decides who a request is.
+// when the request comes from a remote_user_proxies CIDR, otherwise the admin
+// user for a valid session cookie. ok is false for an unauthenticated request.
+// X-Remote-User from any other address is ignored (#195), trusted_proxies
+// included (#336) — this is the one place that decides who a request is.
 func (m *Middleware) Identity(r *http.Request) (user string, ok bool) {
-	if u := r.Header.Get("X-Remote-User"); u != "" && m.isTrustedProxy(r) {
+	if u := r.Header.Get("X-Remote-User"); u != "" && m.remoteUser.fromProxy(r) {
 		return u, true
 	}
 	if c, err := r.Cookie(sessionCookieName); err == nil && m.store.Valid(c.Value) {
@@ -98,10 +98,4 @@ func (m *Middleware) Identity(r *http.Request) (user string, ok bool) {
 		return user, true
 	}
 	return "", false
-}
-
-// isTrustedProxy reports whether the request's remote IP is in a configured
-// trusted proxy CIDR.
-func (m *Middleware) isTrustedProxy(r *http.Request) bool {
-	return m.trusted.fromProxy(r)
 }

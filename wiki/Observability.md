@@ -14,7 +14,7 @@ The **System** tab's info card shows whether OTEL export is active, with the end
 
 ## Prometheus
 
-`GET /metrics` serves the Prometheus text format. It bypasses login by default because `/metrics` is in `unprotected_paths` in `dumpstore.conf`; remove it there to require a session (or a trusted proxy's `X-Remote-User`).
+`GET /metrics` serves the Prometheus text format. It bypasses login by default because `/metrics` is in `unprotected_paths` in `dumpstore.conf`; remove it there to require a session (or `X-Remote-User` from a `remote_user_proxies` address).
 
 ```yaml
 # prometheus.yml

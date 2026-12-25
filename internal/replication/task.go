@@ -6,17 +6,21 @@
 // it does not touch snapshots created by other tools.
 //
 // When a task fires, the runner:
-//  1. Creates a source snapshot named `dumpstore-repl-<UTC>`.
+//  1. Creates a source snapshot named `dumpstore-repl-<task ID>-<UTC>`.
 //  2. Places a `dumpstore-repl` hold on it so other tools cannot prune it
 //     mid-transfer.
 //  3. Finds the most recent `dumpstore-repl-*` snapshot common to source and
 //     destination for incremental selection.
 //  4. Dispatches `zfs send | zfs recv` via the jobs manager.
-//  5. Releases the hold and, on success, prunes destination replication
-//     snapshots beyond the configured retention count.
+//  5. Releases the hold. On success it prunes the task's own snapshots
+//     beyond the retention count, on the destination and the source; a run
+//     that failed or was cancelled destroys the snapshot it created.
 //
-// All execution surfaces in the standard Jobs tab tagged
-// `replication.run` / `replication.prune`.
+// Only the transfer (step 4) is a job: the Jobs tab shows it as
+// `replication.run`. The other steps are short commands around it. The local
+// writes among them run through ops.RunBackground (#228) and count in the
+// dumpstore_op_runs_total metric; writes on a remote target run over ssh. The
+// run's outcome is in the Replication tab's history, and pruning is logged.
 package replication
 
 import "time"

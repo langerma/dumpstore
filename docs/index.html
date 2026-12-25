@@ -688,7 +688,7 @@
           <span class="pool-name">authentication</span>
           <span class="health-badge badge-green">argon2id</span>
         </div>
-        <p>Password login with rate limiting, or delegation to a trusted reverse proxy. Cross-site writes are refused, and without a password dumpstore listens on localhost only.</p>
+        <p>Password login with rate limiting, or opt-in delegation to a reverse proxy that logs users in. Cross-site writes are refused, and without a password dumpstore listens on localhost only.</p>
       </div>
       <div class="pool-card">
         <div class="pool-card-header">
@@ -758,7 +758,7 @@
     </div>
     <ul class="planned-list">
       <li><a href="https://github.com/langerma/dumpstore/issues/20">#20</a> <strong>ZFS native encryption</strong> — load and unload keys, show key status per dataset</li>
-      <li><a href="https://github.com/langerma/dumpstore/issues/212">#212</a> <strong>proxy-fronted mode</strong> — unix-socket listener and tested reverse proxy + SSO setups</li>
+      <li><a href="https://github.com/langerma/dumpstore/issues/212">#212</a> <strong>same-host SSO</strong> — unix-socket listener and tested SSO setups, if needed</li>
       <li><a href="https://github.com/langerma/dumpstore/issues/89">#89</a> <strong>FreeBSD port</strong> — <code>sysutils/dumpstore</code> in the ports tree</li>
       <li><a href="https://github.com/langerma/dumpstore/issues/167">#167</a> <strong>OTEL read spans</strong> — child spans for the <code>zfs</code>/<code>zpool</code> read commands</li>
     </ul>

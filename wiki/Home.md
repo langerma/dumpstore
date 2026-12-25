@@ -39,7 +39,7 @@ dumpstore **manages** ZFS and sharing (SMB, NFS, iSCSI, wsdd, and the local user
 - POSIX and NFSv4 ACLs, and dataset owner/group
 
 **Security & operation**
-- argon2id password login with rate limiting, or delegation to a trusted reverse proxy; cross-site writes refused
+- argon2id password login with rate limiting, or opt-in delegation to a reverse proxy that logs users in; cross-site writes refused
 - HTTPS through a reverse proxy in front (caddy, nginx, haproxy): dumpstore serves plain HTTP and leaves certificates to the proxy
 - Every write streams its own progress to the op-log, and its result survives a dropped connection
 - Live updates over Server-Sent Events, with polling as a fallback

@@ -33,7 +33,7 @@
 | User mgmt extensions     | v0.1.7 | SSH authorized key add/remove, home directory change with optional file migration, Samba password sync on edit                    |
 | Request ID correlation   | v0.1.8 | Per-request `req_id` on all log lines; reads `X-Request-ID` from upstream proxies (nginx, Traefik) and echoes it back on response |
 | Audit logging            | v0.1.9 | Every mutating API operation emits a structured audit line with `remote_ip`, `action`, `target`, `outcome`, and `req_id`; PR #48 |
-| Authentication           | v0.1.9 | Session-based login, password hash (bcrypt until v0.1.13, argon2id since), `--set-password` CLI, trusted proxy delegation (`X-Remote-User`), per-IP rate limiting   |
+| Authentication           | v0.1.9 | Session-based login, password hash (bcrypt until v0.1.13, argon2id since), `--set-password` CLI, opt-in proxy delegation (`X-Remote-User` from `remote_user_proxies`, separate from `trusted_proxies` since #336), per-IP rate limiting   |
 | Network interface overview | v0.1.10 | Read-only view of all interfaces: state badge, MAC, MTU, IPs, link speed, RX/TX counters; Linux via `/sys/class/net`, FreeBSD via `ifconfig -a` |
 | Service management         | v0.1.10 | Start/stop/restart/enable/disable Samba, NFS, iSCSI from the Services tab; live status via SSE; systemd on Linux, rc.d on FreeBSD; op-log for all mutations |
 | ~~TLS / HTTPS~~ (removed)  | v0.1.10 | Built-in `--tls`, self-signed and existing certificates, ACME via `lego` and the HTTP→HTTPS redirect were **removed** in [#190](https://github.com/langerma/dumpstore/issues/190) (unreleased): dumpstore serves plain HTTP and HTTPS comes from a reverse proxy (caddy, nginx, haproxy) — see the wiki's *HTTPS via a reverse proxy* |
@@ -87,10 +87,7 @@
 
 ## Known Issues
 
-| Bug                                                                                         | Priority | Issue                                                   | Notes                                                                                                   |
-|---------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
-| `trusted_proxies` also enables `X-Remote-User`: with a same-host proxy (`127.0.0.1/32`, e.g. for the `Secure` cookie) every local user can impersonate the admin | Medium | [#336](https://github.com/langerma/dumpstore/issues/336) | Separate identity trust from forwarding-header trust; until then, set `trusted_proxies` only for a proxy on another host or on a host without untrusted local users |
-| Replication package doc names a `replication.prune` job that doesn't exist | Low | [#334](https://github.com/langerma/dumpstore/issues/334) | Pruning runs inside `replication.run`; only the comment in `internal/replication/task.go` is wrong |
+None open.
 
 ---
 
@@ -100,7 +97,7 @@ Every row carries a **Scope** verdict from the [manage-vs-integrate boundary](AG
 
 | Feature                            | Priority | Scope | Issue | Notes                                                                                                                    |
 |------------------------------------|----------|-------|-------|--------------------------------------------------------------------------------------------------------------------------|
-| Same-host SSO over a unix socket  | Low      | integrate | [#212](https://github.com/langerma/dumpstore/issues/212) | Only if needed: unix-socket listener with `X-Remote-User` trusted only on the socket, plus a tested Caddy + Authelia setup; for same-host SSO on hosts with untrusted local users. Depends on #336 |
+| Same-host SSO over a unix socket  | Low      | integrate | [#212](https://github.com/langerma/dumpstore/issues/212) | Only if needed: unix-socket listener with `X-Remote-User` trusted only on the socket, plus a tested Caddy + Authelia setup; for same-host SSO on hosts with untrusted local users |
 | FreeBSD port (sysutils/dumpstore)  | Medium   | internal | [#89](https://github.com/langerma/dumpstore/issues/89) | Port skeleton in contrib/, poudriere testing, ports-tree submission |
 | ZFS native encryption              | Low      | manage | [#20](https://github.com/langerma/dumpstore/issues/20) | Load/unload keys, keystatus display |
 | OTEL ZFS read-path spans           | Low      | integrate | [#167](https://github.com/langerma/dumpstore/issues/167) | Child spans for `internal/zfs` read commands; needs ctx threaded through read helpers. Split out of #49 |

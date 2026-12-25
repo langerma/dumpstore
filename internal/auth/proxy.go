@@ -6,14 +6,14 @@ import (
 	"strings"
 )
 
-// trustedProxies are the parsed trusted_proxies CIDRs. A request whose peer
-// address is inside one comes from a reverse proxy dumpstore believes: its
-// X-Remote-User (#195), X-Forwarded-For and X-Forwarded-Proto (#280) are
-// honoured. The same headers from any other peer are ignored.
+// trustedProxies is a parsed CIDR list of reverse proxies dumpstore believes.
+// There are two, granting separate kinds of trust (#336): trusted_proxies for
+// X-Forwarded-For and X-Forwarded-Proto (#280), and remote_user_proxies for
+// X-Remote-User (#195). The headers from any other peer are ignored.
 type trustedProxies []*net.IPNet
 
-// parseTrustedProxies parses cidrs; invalid entries are skipped (they were
-// validated at startup).
+// parseTrustedProxies parses cidrs; invalid entries are skipped (LoadConfig
+// warns about them).
 func parseTrustedProxies(cidrs []string) trustedProxies {
 	var tp trustedProxies
 	for _, cidr := range cidrs {
@@ -33,7 +33,7 @@ func (tp trustedProxies) contains(ip net.IP) bool {
 	return false
 }
 
-// fromProxy reports whether r's peer address is a trusted proxy.
+// fromProxy reports whether r's peer address is in the list.
 func (tp trustedProxies) fromProxy(r *http.Request) bool {
 	ip := net.ParseIP(extractIP(r.RemoteAddr))
 	return ip != nil && tp.contains(ip)
