@@ -4,6 +4,10 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
+## [v0.5.0] — 2026-12-26
+
+Built-in HTTPS is gone, and logins through `X-Remote-User` need a new setting. Read **Changed (breaking)** before upgrading if dumpstore serves HTTPS itself or a proxy logs your users in. The rest is mostly fixes to replication, jobs, user accounts and the disk pickers.
+
 ### Changed (breaking)
 
 - **`trusted_proxies` no longer enables `X-Remote-User`** (#336). The setting granted two kinds of trust at once: the forwarding headers (`X-Forwarded-For`, `X-Forwarded-Proto`) and the logged-in user. With an HTTPS proxy on the same host, listing `127.0.0.1/32` for the `Secure` cookie let every local user or process act as the admin. `trusted_proxies` now covers only the forwarding headers; `X-Remote-User` is accepted only from the CIDRs in the new `remote_user_proxies`, empty by default.
