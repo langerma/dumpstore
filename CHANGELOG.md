@@ -6,7 +6,11 @@ All notable changes to this project will be documented here.
 
 ### Added
 
-- FreeBSD port skeleton (`sysutils/dumpstore`) in `contrib/freebsd-port/`, building v0.5.0 (#89). Not in the ports tree yet. It needs only `ansible-core`, not the 500 MB `ansible` bundle, and follows the ports layout: binary in `sbin`, playbooks and UI in `share/dumpstore`. The package rotates `/var/log/dumpstore.log` through `newsyslog` (at 1 MB, 7 compressed files).
+- FreeBSD port skeleton (`sysutils/dumpstore`) in `contrib/freebsd-port/`, building v0.5.0 (#89). Not in the ports tree yet. It needs only `ansible-core`, not the 500 MB `ansible` bundle, and follows the ports layout: binary in `sbin`, playbooks and UI in `share/dumpstore`. The package rotates `/var/log/dumpstore.log` through `newsyslog` (at 1 MB, 7 compressed files), and the service listens on `127.0.0.1:8080` by default.
+
+### Fixed
+
+- On FreeBSD, the rc.d script no longer sends every log line to syslog as well as to `/var/log/dumpstore.log` (#89). If you read dumpstore's lines in `/var/log/messages`, use the log file instead.
 
 ## [v0.5.0] — 2026-12-26
 
