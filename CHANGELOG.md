@@ -4,6 +4,10 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
+### Added
+
+- FreeBSD port skeleton (`sysutils/dumpstore`) in `contrib/freebsd-port/`, building v0.5.0 (#89). Not in the ports tree yet. It needs only `ansible-core`, not the 500 MB `ansible` bundle, and follows the ports layout: binary in `sbin`, playbooks and UI in `share/dumpstore`.
+
 ## [v0.5.0] — 2026-12-26
 
 Built-in HTTPS is gone, and logins through `X-Remote-User` need a new setting. Read **Changed (breaking)** before upgrading if dumpstore serves HTTPS itself or a proxy logs your users in. The rest is mostly fixes to replication, jobs, user accounts and the disk pickers.

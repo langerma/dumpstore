@@ -1,0 +1,77 @@
+#!/bin/sh
+
+# PROVIDE: dumpstore
+# REQUIRE: LOGIN FILESYSTEMS zfs
+# KEYWORD: shutdown
+#
+# Add to /etc/rc.conf to enable:
+#   dumpstore_enable="YES"
+#
+# Optional rc.conf knobs (with defaults shown):
+#   dumpstore_enable (bool):   Set to YES to enable dumpstore.
+#   dumpstore_addr (str):      Listen address. Default: ":8080"
+#   dumpstore_dir (path):      Base directory. Default: %%DATADIR%%
+#   dumpstore_config (path):   Config file. Default: %%ETCDIR%%/dumpstore.conf
+#   dumpstore_logfile (path):  Log file. Default: /var/log/dumpstore.log
+#   dumpstore_args (str):      Extra dumpstore flags, e.g. "-debug".
+#                              Default: "". (dumpstore_flags would go to
+#                              daemon(8), not to dumpstore.)
+#
+# OpenTelemetry export (optional): set the standard OTLP env vars for the
+# service, e.g. in rc.conf:
+#   dumpstore_env="OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.example:4318"
+# All OTEL machinery is a no-op while these are unset.
+
+. /etc/rc.subr
+
+name="dumpstore"
+rcvar="${name}_enable"
+desc="ZFS web UI"
+
+load_rc_config ${name}
+
+: ${dumpstore_enable:="NO"}
+: ${dumpstore_addr:=":8080"}
+: ${dumpstore_dir:="%%DATADIR%%"}
+: ${dumpstore_config:="%%ETCDIR%%/dumpstore.conf"}
+: ${dumpstore_logfile:="/var/log/dumpstore.log"}
+: ${dumpstore_args:=""}
+
+pidfile="/var/run/${name}.pid"
+procname="%%PREFIX%%/sbin/dumpstore"
+command="/usr/sbin/daemon"
+command_args="-p ${pidfile} -o ${dumpstore_logfile} -m 3 -S -T ${name} \
+    ${procname} \
+    -addr ${dumpstore_addr} \
+    -dir ${dumpstore_dir} \
+    -config ${dumpstore_config} \
+    ${dumpstore_args}"
+
+export PATH="${PATH}:%%LOCALBASE%%/bin:%%LOCALBASE%%/sbin"
+# Ansible would otherwise write __pycache__ into the package's files.
+export PYTHONDONTWRITEBYTECODE=1
+
+start_precmd="${name}_prestart"
+stop_postcmd="${name}_poststop"
+
+dumpstore_prestart()
+{
+    if [ ! -e ${pidfile} ]; then
+        install -m 0600 /dev/null ${pidfile}
+    fi
+}
+
+# rc.subr's wait can return while dumpstore is still exiting. A restart's start
+# then found the old process ("already running?"), gave up, and dumpstore stayed
+# down. daemon(8) removes the pidfile once the process is really gone, so wait
+# for that (at most 5 s).
+dumpstore_poststop()
+{
+    local _n=0
+    while [ -e ${pidfile} ] && [ ${_n} -lt 50 ]; do
+        sleep 0.1
+        _n=$((_n + 1))
+    done
+}
+
+run_rc_command "$1"

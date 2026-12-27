@@ -1,0 +1,5 @@
+TIMESTAMP = 1798383281
+SHA256 (go/sysutils_dumpstore/dumpstore-v0.5.0/v0.5.0.mod) = 1df94313f068d2d69e81f114e5ef748a7b18823198a6d3c9f397642866cd12d4
+SIZE (go/sysutils_dumpstore/dumpstore-v0.5.0/v0.5.0.mod) = 2972
+SHA256 (go/sysutils_dumpstore/dumpstore-v0.5.0/v0.5.0.zip) = 0031d5569cb31824d3850e19583a5959d52b459832e238197b372e0ce0423dee
+SIZE (go/sysutils_dumpstore/dumpstore-v0.5.0/v0.5.0.zip) = 3295054

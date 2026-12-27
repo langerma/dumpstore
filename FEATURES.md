@@ -98,7 +98,7 @@ Every row carries a **Scope** verdict from the [manage-vs-integrate boundary](AG
 | Feature                            | Priority | Scope | Issue | Notes                                                                                                                    |
 |------------------------------------|----------|-------|-------|--------------------------------------------------------------------------------------------------------------------------|
 | Same-host SSO over a unix socket  | Low      | integrate | [#212](https://github.com/langerma/dumpstore/issues/212) | Only if needed: unix-socket listener with `X-Remote-User` trusted only on the socket, plus a tested Caddy + Authelia setup; for same-host SSO on hosts with untrusted local users |
-| FreeBSD port (sysutils/dumpstore)  | Medium   | internal | [#89](https://github.com/langerma/dumpstore/issues/89) | Port skeleton in contrib/, poudriere testing, ports-tree submission |
+| FreeBSD port (sysutils/dumpstore)  | Medium   | internal | [#89](https://github.com/langerma/dumpstore/issues/89) | Port files are in `contrib/freebsd-port/`; left: poudriere testing, ports-tree submission |
 | ZFS native encryption              | Low      | manage | [#20](https://github.com/langerma/dumpstore/issues/20) | Load/unload keys, keystatus display |
 | OTEL ZFS read-path spans           | Low      | integrate | [#167](https://github.com/langerma/dumpstore/issues/167) | Child spans for `internal/zfs` read commands; needs ctx threaded through read helpers. Split out of #49 |
 | Frontend split | Low | internal | [#318](https://github.com/langerma/dumpstore/issues/318) | Move dialogs out of `index.html`; split `pools.js` and `users.js` |
