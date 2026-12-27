@@ -3,7 +3,7 @@ DISTVERSIONPREFIX=	v
 DISTVERSION=	0.5.0
 CATEGORIES=	sysutils
 
-MAINTAINER=	ports@FreeBSD.org
+MAINTAINER=	langer.markus@gmail.com
 COMMENT=	Web UI for ZFS pools, datasets, snapshots, and file shares
 WWW=		https://github.com/langerma/dumpstore
 
