@@ -13,6 +13,8 @@
 #   dumpstore_dir (path):      Base directory. Default: %%DATADIR%%
 #   dumpstore_config (path):   Config file. Default: %%ETCDIR%%/dumpstore.conf
 #   dumpstore_logfile (path):  Log file. Default: /var/log/dumpstore.log
+#                              (rotated by newsyslog.conf.d/dumpstore.conf;
+#                              change the path there too)
 #   dumpstore_args (str):      Extra dumpstore flags, e.g. "-debug".
 #                              Default: "". (dumpstore_flags would go to
 #                              daemon(8), not to dumpstore.)
@@ -38,9 +40,12 @@ load_rc_config ${name}
 : ${dumpstore_args:=""}
 
 pidfile="/var/run/${name}.pid"
+# daemon(8) itself; newsyslog(8) signals it to reopen the log file (-H).
+supervisor_pidfile="/var/run/${name}_daemon.pid"
 procname="%%PREFIX%%/sbin/dumpstore"
 command="/usr/sbin/daemon"
-command_args="-p ${pidfile} -o ${dumpstore_logfile} -m 3 -S -T ${name} \
+command_args="-H -P ${supervisor_pidfile} -p ${pidfile} \
+    -o ${dumpstore_logfile} -m 3 -S -T ${name} \
     ${procname} \
     -addr ${dumpstore_addr} \
     -dir ${dumpstore_dir} \
@@ -63,12 +68,12 @@ dumpstore_prestart()
 
 # rc.subr's wait can return while dumpstore is still exiting. A restart's start
 # then found the old process ("already running?"), gave up, and dumpstore stayed
-# down. daemon(8) removes the pidfile once the process is really gone, so wait
+# down. daemon(8) removes its pidfiles once the process is really gone, so wait
 # for that (at most 5 s).
 dumpstore_poststop()
 {
     local _n=0
-    while [ -e ${pidfile} ] && [ ${_n} -lt 50 ]; do
+    while [ -e ${pidfile} -o -e ${supervisor_pidfile} ] && [ ${_n} -lt 50 ]; do
         sleep 0.1
         _n=$((_n + 1))
     done

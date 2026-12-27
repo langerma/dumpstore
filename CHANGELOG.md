@@ -6,7 +6,7 @@ All notable changes to this project will be documented here.
 
 ### Added
 
-- FreeBSD port skeleton (`sysutils/dumpstore`) in `contrib/freebsd-port/`, building v0.5.0 (#89). Not in the ports tree yet. It needs only `ansible-core`, not the 500 MB `ansible` bundle, and follows the ports layout: binary in `sbin`, playbooks and UI in `share/dumpstore`.
+- FreeBSD port skeleton (`sysutils/dumpstore`) in `contrib/freebsd-port/`, building v0.5.0 (#89). Not in the ports tree yet. It needs only `ansible-core`, not the 500 MB `ansible` bundle, and follows the ports layout: binary in `sbin`, playbooks and UI in `share/dumpstore`. The package rotates `/var/log/dumpstore.log` through `newsyslog` (at 1 MB, 7 compressed files).
 
 ## [v0.5.0] — 2026-12-26
 

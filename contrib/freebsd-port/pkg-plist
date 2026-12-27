@@ -1,3 +1,4 @@
+@sample etc/newsyslog.conf.d/dumpstore.conf.sample
 sbin/dumpstore
 %%DATADIR%%/playbooks/acl_remove_nfs4.yml
 %%DATADIR%%/playbooks/acl_remove_posix.yml
