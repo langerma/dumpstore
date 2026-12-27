@@ -1,0 +1,10 @@
+dumpstore is a lightweight NAS management UI for vanilla FreeBSD and Linux
+systems. It is a thin, auditable layer over the tools of the operating system:
+
+- ZFS pools, datasets, snapshots, scrubs, quotas, and ACLs
+- scheduled snapshots and replication with zfs send and zfs recv
+- SMB, NFS, and iSCSI shares, and the local users and groups they need
+- Prometheus metrics and OpenTelemetry export
+
+Single ZFS commands are run directly; changes to configuration files and
+services are made by Ansible playbooks.

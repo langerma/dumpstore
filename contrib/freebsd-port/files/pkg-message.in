@@ -1,0 +1,20 @@
+[
+{ type: install
+  message: <<EOM
+dumpstore needs an admin password before it can be used over the network:
+
+  # %%PREFIX%%/sbin/dumpstore --set-password --config %%ETCDIR%%/dumpstore.conf
+  # service dumpstore enable
+  # service dumpstore start
+
+It then listens on port 8080 with plain HTTP. It runs as root: for HTTPS, put
+a reverse proxy such as www/caddy, www/nginx, or net/haproxy in front of it
+and set dumpstore_addr="127.0.0.1:8080" in /etc/rc.conf.
+
+Optional packages:
+  net/samba4XX             SMB shares
+  net/py-wsdd              Windows network discovery
+  sysutils/smartmontools   disk health
+EOM
+}
+]
