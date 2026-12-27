@@ -308,6 +308,6 @@ Do not change this split without a good reason — the ops side keeps single-sho
 | `static/style.css` | Dark monospace theme, CSS variables in `:root` |
 | `contrib/dumpstore.service` | systemd unit; binary at `/usr/local/lib/dumpstore/dumpstore` |
 | `contrib/dumpstore.rc` | FreeBSD rc.d script |
-| `contrib/freebsd-port/` | FreeBSD port `sysutils/dumpstore` (#89), copied into a ports tree to build. `files/dumpstore.in` is `contrib/dumpstore.rc` with ports paths: change both. For a new release: bump `DISTVERSION`, then `make makesum` and `make makeplist` in the ports tree, `portlint -AC` |
+| `contrib/freebsd-port/` | FreeBSD port `sysutils/dumpstore` (#89), copied into a ports tree to build. `files/dumpstore.in` is `contrib/dumpstore.rc` with ports paths, plus what log rotation (`files/newsyslog.conf`) needs: other changes go into both. For a new release: bump `DISTVERSION`, then `make makesum` and `make makeplist` in the ports tree, `portlint -AC` |
 | `install.sh` | Standalone install/uninstall script (wraps build + service setup) |
 | `Makefile` | `build`, `install`, `uninstall`, `dev`, `openapi`, `release`, `packages`, `test-integration`, `screenshots`, `vm-linux-*` / `vm-freebsd-*` |

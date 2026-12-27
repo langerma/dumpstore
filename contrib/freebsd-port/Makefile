@@ -22,7 +22,10 @@ GO_LDFLAGS=	-X main.version=${DISTVERSIONFULL}
 SUB_FILES=	pkg-message
 
 post-install:
-	@${MKDIR} ${STAGEDIR}${DATADIR} ${STAGEDIR}${ETCDIR}
+	@${MKDIR} ${STAGEDIR}${DATADIR} ${STAGEDIR}${ETCDIR} \
+		${STAGEDIR}${PREFIX}/etc/newsyslog.conf.d
+	${INSTALL_DATA} ${FILESDIR}/newsyslog.conf \
+		${STAGEDIR}${PREFIX}/etc/newsyslog.conf.d/dumpstore.conf.sample
 	cd ${WRKSRC} && ${COPYTREE_SHARE} "playbooks static" ${STAGEDIR}${DATADIR}
 
 .include <bsd.port.mk>
