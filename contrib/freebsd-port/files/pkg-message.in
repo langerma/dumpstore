@@ -7,9 +7,10 @@ dumpstore needs an admin password before it can be used over the network:
   # service dumpstore enable
   # service dumpstore start
 
-It then listens on port 8080 with plain HTTP. It runs as root: for HTTPS, put
-a reverse proxy such as www/caddy, www/nginx, or net/haproxy in front of it
-and set dumpstore_addr="127.0.0.1:8080" in /etc/rc.conf.
+It then listens on 127.0.0.1:8080 with plain HTTP. To reach it over the
+network, put an HTTPS reverse proxy such as www/caddy, www/nginx, or
+net/haproxy in front of it. It runs as root: setting dumpstore_addr=":8080" in
+/etc/rc.conf instead exposes it on all interfaces without encryption.
 
 Optional packages:
   net/samba4XX             SMB shares
