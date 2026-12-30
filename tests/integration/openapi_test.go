@@ -50,7 +50,7 @@ func TestOpenAPISpec(t *testing.T) {
 	if err := json.Unmarshal(raw, &spec); err != nil {
 		t.Fatalf("decode spec: %v", err)
 	}
-	if spec.OpenAPI != "3.1.0" {
+	if spec.OpenAPI != "3.2.1" {
 		t.Fatalf("openapi = %q", spec.OpenAPI)
 	}
 	ops := 0
