@@ -168,3 +168,11 @@ A quick `grep -n '<id>' static/index.html` and `grep -n 'function <cb>' static/a
 1. Before installing anything on a dev VM for a check, record whether it is already there (`dpkg -s`, `pkg info -e`) and whether `dev/lima-*.yaml` provisions it.
 2. Cleanup undoes exactly what the check changed: purge only what you installed, restore only files you backed up. `apt-get autoremove` only right after purging your own packages, and read what it removes (`/var/log/apt/history.log`).
 3. If a VM suite fails right after such a check, look at your own cleanup first.
+
+## 17. A version-string bump lives in more than one assertion site
+
+**Mistake:** Bumping the OpenAPI spec to 3.2.1 (#353), I updated the generator (`internal/apispec/registry.go`), its unit test and the docs, and `make ci` passed — but the integration suites pin the served version independently (`tests/integration/openapi_test.go` asserts `spec.OpenAPI == "3.1.0"`), so `linux-vm` and `freebsd-vm` failed in CI, a full VM run wasted on a one-line fix.
+
+**Rule:**
+1. When changing any constant that appears in generated output (spec versions, API prefixes, header names), grep the whole tree for the old value before committing — `grep -rn '"<old>"' --include="*.go" tests/ dev/ internal/` — not just the package you're editing. `make ci` does not run the VM suites; they run on the PR.
+2. Prefer deriving the expected value from the generator where practical, so the assertion moves with the source instead of being a second copy.
