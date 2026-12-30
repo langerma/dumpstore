@@ -47,7 +47,7 @@ dumpstore **manages** ZFS and sharing (SMB, NFS, iSCSI, wsdd, and the local user
 **Observability & API**
 - Prometheus `/metrics` and optional OpenTelemetry export (traces, logs, metrics)
 - A request ID on every log line and an audit entry for every write
-- Versioned HTTP API under `/api/v1` with an OpenAPI 3.1 spec generated from the code ([`api/openapi.json`](https://github.com/langerma/dumpstore/blob/main/api/openapi.json))
+- Versioned HTTP API under `/api/v1` with an OpenAPI 3.2.1 spec generated from the code ([`api/openapi.json`](https://github.com/langerma/dumpstore/blob/main/api/openapi.json))
 
 The full list with versions, and what is planned, is in [FEATURES.md](https://github.com/langerma/dumpstore/blob/main/FEATURES.md).
 

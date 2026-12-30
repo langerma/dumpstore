@@ -58,7 +58,7 @@ If you run a Helios64, an old server, or any ZFS box where you care about what i
 **Observability & API**
 - Prometheus `/metrics` and optional OpenTelemetry export (traces, logs, metrics)
 - A request ID on every log line and an audit entry for every write
-- Versioned HTTP API under `/api/v1` with an OpenAPI 3.1 spec generated from the code ([`api/openapi.json`](api/openapi.json))
+- Versioned HTTP API under `/api/v1` with an OpenAPI 3.2.1 spec generated from the code ([`api/openapi.json`](api/openapi.json))
 
 See [FEATURES.md](FEATURES.md) for the full list with versions, and for what is planned.
 

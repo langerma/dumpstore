@@ -16,7 +16,7 @@ It lists every operation with its method and path, parameters, request and respo
 npx @redocly/cli build-docs api/openapi.json -o api-reference.html
 ```
 
-Any OpenAPI 3.1 tool works as well (Swagger UI, Stoplight, client generators).
+Any OpenAPI 3.x tool works as well (Swagger UI, Stoplight, client generators).
 
 Conventions that apply to every operation:
 
@@ -442,7 +442,7 @@ Capabilities are probed once per process; reinstalling ZFS requires a restart to
 
 ### GET /api/v1/openapi.json
 
-The OpenAPI 3.1 document for every route, generated on first request from the server's route registry (`internal/apispec`); identical to the committed `api/openapi.json` of the same version. Requires authentication like the rest of `/api`. Each operation carries `operationId`, a tag, and its SDK group and method as `x-forge-group-name` / `x-forge-method-name` (Forge) and `x-fern-sdk-group-name` / `x-fern-sdk-method-name` (Fern). Operations that are not meant for SDKs (SSE, `/metrics`, the HTML login page, this document) are marked `x-forge-skip` and `x-fern-ignore`.
+The OpenAPI 3.2.1 document for every route, generated on first request from the server's route registry (`internal/apispec`); identical to the committed `api/openapi.json` of the same version. Requires authentication like the rest of `/api`. Each operation carries `operationId`, a tag, and its SDK group and method as `x-forge-group-name` / `x-forge-method-name` (Forge) and `x-fern-sdk-group-name` / `x-fern-sdk-method-name` (Fern). Operations that are not meant for SDKs (SSE, `/metrics`, the HTML login page, this document) are marked `x-forge-skip` and `x-fern-ignore`.
 
 ### GET /metrics
 

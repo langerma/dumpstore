@@ -1,4 +1,4 @@
-// Package apispec is dumpstore's route registry and OpenAPI 3.1 generator
+// Package apispec is dumpstore's route registry and OpenAPI 3.2.1 generator
 // (#181). Every HTTP route is registered together with its metadata — SDK
 // group and method name, summary, parameter/request/response types — so the
 // published spec (GET /api/v1/openapi.json, committed as api/openapi.json)
@@ -205,7 +205,7 @@ func (r Route) validate() error {
 	return nil
 }
 
-// Spec renders the OpenAPI 3.1 document: deterministic, indented JSON with
+// Spec renders the OpenAPI 3.2.1 document: deterministic, indented JSON with
 // a trailing newline (the committed api/openapi.json is byte-compared).
 func (reg *Registry) Spec() ([]byte, error) {
 	g := newGenerator(reg.Names)
@@ -247,7 +247,7 @@ func (reg *Registry) Spec() ([]byte, error) {
 	}
 
 	doc := Schema{
-		"openapi": "3.1.0",
+		"openapi": "3.2.1",
 		"info": Schema{
 			"title":   "dumpstore API",
 			"version": Version,

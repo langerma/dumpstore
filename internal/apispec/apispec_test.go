@@ -266,7 +266,7 @@ func TestSpecDocument(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc["openapi"] != "3.1.0" {
+	if doc["openapi"] != "3.2.1" {
 		t.Errorf("openapi = %v", doc["openapi"])
 	}
 	paths := doc["paths"].(map[string]any)
