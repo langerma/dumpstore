@@ -11,7 +11,7 @@ import (
 	"unicode"
 )
 
-// Schema is a JSON Schema (OpenAPI 3.1) object. A plain map keeps the
+// Schema is a JSON Schema (OpenAPI 3.2.1) object. A plain map keeps the
 // generated document's key order deterministic (encoding/json sorts keys).
 type Schema = map[string]any
 

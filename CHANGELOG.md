@@ -4,6 +4,10 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- The OpenAPI spec is now OpenAPI 3.2.1 (was 3.1.0). The bump is version-only: 3.2 is additive and backward compatible, no routes or schemas changed, and the generated SDK is unchanged. Tools that only accept exactly `3.1.x` need an update; 3.2.0 added features like hierarchical tags, the `QUERY` method and `in: querystring` parameters, none of which the API uses yet.
+
 ### Added
 
 - FreeBSD port skeleton (`sysutils/dumpstore`) in `contrib/freebsd-port/`, building v0.5.0 (#89). Not in the ports tree yet. It needs only `ansible-core`, not the 500 MB `ansible` bundle, and follows the ports layout: binary in `sbin`, playbooks and UI in `share/dumpstore`. The package rotates `/var/log/dumpstore.log` through `newsyslog` (at 1 MB, 7 compressed files), and the service listens on `127.0.0.1:8080` by default.

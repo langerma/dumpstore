@@ -96,7 +96,7 @@ Both write lanes return the same `tasks: [...]` step shape (`ansible.TaskStep`) 
 
 ## Route registry and OpenAPI
 
-Routes are not registered on the `ServeMux` directly. Each one goes through `internal/apispec.Registry.Handle` with its metadata: SDK group and method (emitted as Forge's `x-forge-group-name` / `x-forge-method-name` and Fern's `x-fern-sdk-*`, and used to derive `operationId` and the docs tag), summary, parameter, request and response types, success status, and whether it is public or internal (#181). `Registry.Spec()` builds the OpenAPI 3.1 document from exactly these registrations, reflecting JSON schemas from the Go types, so the spec cannot list a route the server doesn't serve or miss one it does.
+Routes are not registered on the `ServeMux` directly. Each one goes through `internal/apispec.Registry.Handle` with its metadata: SDK group and method (emitted as Forge's `x-forge-group-name` / `x-forge-method-name` and Fern's `x-fern-sdk-*`, and used to derive `operationId` and the docs tag), summary, parameter, request and response types, success status, and whether it is public or internal (#181). `Registry.Spec()` builds the OpenAPI 3.2.1 document from exactly these registrations, reflecting JSON schemas from the Go types, so the spec cannot list a route the server doesn't serve or miss one it does.
 
 Every JSON route uses the typed adapter `handle(reg, route(...), fn)` with `fn func(ctx, In) (Out, error)` (#181 Phase 2):
 - **Binding.** The adapter binds `path:"x"` / `query:"x"` fields, which may come from embedded shared param structs, and one `body:""` field (`body:"optional"` accepts an empty body).
@@ -189,7 +189,7 @@ Prometheus stays the pull path (`GET /metrics`, always on). OpenTelemetry is the
 |------|----------------|
 | `main.go` | Flags, startup dependency checks, middleware chain, wiring of scheduler/jobs/poller |
 | `internal/api` | HTTP handlers and route registration (`routes.go`, typed adapter in `route.go`); input validation for all writes; dataset reference guard (`refguard.go`) |
-| `internal/apispec` | Route registry and OpenAPI 3.1 generator (#181) |
+| `internal/apispec` | Route registry and OpenAPI 3.2.1 generator (#181) |
 | `api/openapi.json` | Generated, committed OpenAPI spec (`make openapi`) |
 | `internal/zfs` | Direct `zpool`/`zfs` reads; POSIX/NFSv4 ACL parsing |
 | `internal/ops` | Single-command writes (argv exec, no shell) |
